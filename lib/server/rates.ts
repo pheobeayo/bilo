@@ -23,7 +23,8 @@ export async function getNgnPerUsdc(): Promise<{ rate: number; source: string }>
   } catch {
     // fall through
   }
-  cache = { rate: fallback, source: "fallback", at: Date.now() };
+  // Cache the fallback briefly so we retry the live rate soon.
+  cache = { rate: fallback, source: "fallback", at: Date.now() - TTL_MS + 30_000 };
   return cache;
 }
 
