@@ -68,19 +68,19 @@ export function OrderTracker({
   }
 
   return (
-    <div className="p-5 sm:p-6">
-      <div className="flex items-start justify-between">
+    <div className="p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div>
           <p className="label">Order {order.id}</p>
           <h2 className="font-display text-2xl font-bold">
-            {order.providerName} {order.kind === "electricity" ? "electricity" : order.kind}
+            {order.kind === "electricity" ? order.providerName : `${order.providerName} ${order.kind}`}
           </h2>
           <p className="mt-1 text-sm text-paper/60">
             {order.kind === "electricity" ? `Meter ${order.meterNumber} · ${order.customerName}` : order.phone}
             {order.variationName && ` · ${order.variationName}`}
           </p>
         </div>
-        <div className="text-right">
+        <div className="sm:text-right">
           <p className="font-display text-2xl font-bold">{formatNgn(order.amountNgn)}</p>
           <p className="font-mono text-xs text-paper/50">{formatUsdc(BigInt(order.usdcUnits))} USDC</p>
         </div>
@@ -121,7 +121,14 @@ export function OrderTracker({
             <>
               <p className="label !text-lime">{order.kind === "electricity" ? "Your token" : "Receipt"}</p>
               <div className="flex items-center justify-between gap-3">
-                <code className="break-all font-mono text-lg font-semibold tracking-wider">{order.token}</code>
+                <code className="min-w-0 font-mono text-base font-semibold tracking-wider sm:text-lg">
+                  {order.token.split("-").map((g, i, all) => (
+                    <span key={i} className="inline-block whitespace-nowrap">
+                      {g}
+                      {i < all.length - 1 && "-"}
+                    </span>
+                  ))}
+                </code>
                 <button onClick={() => copy(order.token!)} className="shrink-0 rounded-full border border-lime/40 px-3 py-1 text-xs text-lime hover:bg-lime/10">
                   {copied ? "Copied" : "Copy"}
                 </button>
