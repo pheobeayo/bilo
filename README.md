@@ -19,6 +19,8 @@
 
 <p align="center">
   <b>Dev3pack Global Hackathon · Solana · 27–29 November 2026</b><br/>
+  <a href="https://bilo-tan.vercel.app/"><b>Live app</b></a> ·
+  <a href="https://www.loom.com/share/ecf9ec3211ca4612b5b9a801cc42faf7"><b>Demo video</b></a> ·
   <a href="#-try-it-in-2-minutes">Try it</a> ·
   <a href="#-how-it-works">How it works</a> ·
   <a href="#-why-solana">Why Solana</a> ·
@@ -36,8 +38,8 @@ There's no P2P desk, no waiting for naira to reach your bank, and no second app.
 
 | | |
 |---|---|
-| 🌐 **Live app** | _add your Vercel link_ |
-| 🎬 **Demo video** | _add your demo link_ |
+| 🌐 **Live app** | **[bilo-tan.vercel.app](https://bilo-tan.vercel.app/)** |
+| 🎬 **Demo video** | **[Watch the walkthrough on Loom](https://www.loom.com/share/ecf9ec3211ca4612b5b9a801cc42faf7)** |
 | 🧾 **Network** | Solana devnet · Circle devnet USDC |
 
 ---
