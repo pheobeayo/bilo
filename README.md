@@ -259,9 +259,8 @@ tests/
 
 ## 👩🏾‍💻 Team
 
-**Ifeoluwa (Phoebe) Ayo Sanni**, full-stack and blockchain engineer, Abuja 🇳🇬
-GitHub [@pheobeayo](https://github.com/pheobeayo) · [Portfolio](https://ifeoluwaayosanni.vercel.app) · [LinkedIn](https://linkedin.com/in/ifeoluwa-sanni)
+**Ifeoluwa Sanni and Oluwakemi Atoyebi
 
 ## 📄 License
 
-[MIT](LICENSE) © 2026 Ifeoluwa Ayo Sanni
+[MIT](LICENSE) © 2026 
