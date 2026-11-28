@@ -1,0 +1,87 @@
+import "server-only";
+import type { Order } from "../types";
+
+// Order storage. Uses Upstash Redis (REST) when configured, otherwise an in-process map.
+// The in-memory store is fine for `next dev` and a single-instance demo; use Upstash on Vercel.
+
+const ORDER_TTL_SECONDS = 60 * 60 * 24 * 30;
+
+interface Store {
+  getOrder(id: string): Promise<Order | null>;
+  putOrder(order: Order): Promise<void>;
+  /** Atomically bind a transaction signature to an order. Returns false if the signature was already used. */
+  claimSignature(sig: string, orderId: string): Promise<boolean>;
+  /** Short-lived lock so two verify requests can't deliver the same order twice. */
+  lock(key: string, seconds: number): Promise<boolean>;
+  unlock(key: string): Promise<void>;
+}
+
+type Mem = { orders: Map<string, Order>; sigs: Map<string, string>; locks: Map<string, number> };
+const g = globalThis as unknown as { __biloMem?: Mem };
+const mem: Mem = (g.__biloMem ??= { orders: new Map(), sigs: new Map(), locks: new Map() });
+
+const memoryStore: Store = {
+  async getOrder(id) {
+    return mem.orders.get(id) ?? null;
+  },
+  async putOrder(o) {
+    mem.orders.set(o.id, o);
+  },
+  async claimSignature(sig, orderId) {
+    const owner = mem.sigs.get(sig);
+    if (owner && owner !== orderId) return false;
+    mem.sigs.set(sig, orderId);
+    return true;
+  },
+  async lock(key, seconds) {
+    const now = Date.now();
+    const until = mem.locks.get(key);
+    if (until && until > now) return false;
+    mem.locks.set(key, now + seconds * 1000);
+    return true;
+  },
+  async unlock(key) {
+    mem.locks.delete(key);
+  },
+};
+
+function upstashStore(url: string, token: string): Store {
+  async function cmd<T = unknown>(...args: (string | number)[]): Promise<T> {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Upstash ${res.status}`);
+    const body = (await res.json()) as { result: T; error?: string };
+    if (body.error) throw new Error(body.error);
+    return body.result;
+  }
+  return {
+    async getOrder(id) {
+      const v = await cmd<string | null>("GET", `bilo:order:${id}`);
+      return v ? (JSON.parse(v) as Order) : null;
+    },
+    async putOrder(o) {
+      await cmd("SET", `bilo:order:${o.id}`, JSON.stringify(o), "EX", ORDER_TTL_SECONDS);
+    },
+    async claimSignature(sig, orderId) {
+      const set = await cmd<string | null>("SET", `bilo:sig:${sig}`, orderId, "NX", "EX", ORDER_TTL_SECONDS);
+      if (set === "OK") return true;
+      const owner = await cmd<string | null>("GET", `bilo:sig:${sig}`);
+      return owner === orderId;
+    },
+    async lock(key, seconds) {
+      return (await cmd<string | null>("SET", `bilo:lock:${key}`, "1", "NX", "EX", seconds)) === "OK";
+    },
+    async unlock(key) {
+      await cmd("DEL", `bilo:lock:${key}`);
+    },
+  };
+}
+
+export const store: Store =
+  process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
+    ? upstashStore(process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN)
+    : memoryStore;
