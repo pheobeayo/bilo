@@ -259,7 +259,7 @@ tests/
 
 ## 👩🏾‍💻 Team
 
-**Ifeoluwa Sanni and Oluwakemi Atoyebi
+Ifeoluwa Sanni and Oluwakemi Atoyebi
 
 ## 📄 License
 
