@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-body: "Manrope", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+  background: #0e1116;
+  color: #f6f3ec;
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Faint grid behind everything */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(rgba(246, 243, 236, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(246, 243, 236, 0.035) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at 50% 0%, black 30%, transparent 75%);
+  z-index: 0;
+}
+
+.field {
+  @apply w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-paper outline-none transition placeholder:text-paper/30 focus:border-lime focus:bg-white/[0.07];
+}
+
+.label {
+  @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-paper/50;
+}
+
+/* Wallet adapter button restyle */
+.wallet-adapter-button {
+  font-family: var(--font-body) !important;
+  border-radius: 999px !important;
+  height: 40px !important;
+  padding: 0 18px !important;
+  font-size: 14px !important;
+  background: #c6f24e !important;
+  color: #0e1116 !important;
+  font-weight: 700 !important;
+}
+.wallet-adapter-button:not([disabled]):hover {
+  background: #9bc72a !important;
+}
+.wallet-adapter-button-start-icon {
+  margin-right: 8px !important;
+}
+.wallet-adapter-modal-wrapper {
+  font-family: var(--font-body) !important;
+  background: #161a21 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
