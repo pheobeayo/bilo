@@ -1,14 +1,14 @@
 import "server-only";
 
-// Naira per USDC. Treats USDC ≈ USD and reads the official USD/NGN rate, cached for 10 minutes.
-// Falls back to NGN_PER_USDC from env if the lookup fails.
+// Naira per US dollar (tUSD8 is a dollar stablecoin). Reads the official USD/NGN rate, cached for 10 minutes.
+// Falls back to NGN_PER_USD from env if the lookup fails.
 
 let cache: { rate: number; source: string; at: number } | null = null;
 const TTL_MS = 10 * 60 * 1000;
 
-export async function getNgnPerUsdc(): Promise<{ rate: number; source: string }> {
+export async function getNgnPerUsd(): Promise<{ rate: number; source: string }> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache;
-  const fallback = Number(process.env.NGN_PER_USDC || 1500);
+  const fallback = Number(process.env.NGN_PER_USD || 1500);
   try {
     const res = await fetch("https://open.er-api.com/v6/latest/USD", {
       cache: "no-store",

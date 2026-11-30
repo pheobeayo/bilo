@@ -1,23 +1,24 @@
-// Integer-safe money helpers. USDC has 6 decimals; we never do float math on amounts that go on-chain.
+// Integer-safe money helpers. Token amounts that go on-chain are bigint base units; no float maths.
+// tUSD8 is a dollar stablecoin, so naira are converted with the live USD/NGN rate.
 
-export const USDC_DECIMALS = 6;
-
-/** Convert a naira amount to USDC base units, rounding UP so the treasury is never short. */
-export function ngnToUsdcUnits(ngn: number, ngnPerUsdc: number, feeBps = 0): bigint {
+/** Convert a naira amount to token base units, rounding UP so the treasury is never short. */
+export function ngnToUnits(ngn: number, ngnPerUsd: number, feeBps = 0, decimals = 6): bigint {
   if (!Number.isFinite(ngn) || ngn <= 0) throw new Error("Invalid naira amount");
-  if (!Number.isFinite(ngnPerUsdc) || ngnPerUsdc <= 0) throw new Error("Invalid rate");
-  // Work in micro-naira and micro-rate to stay in integers.
+  if (!Number.isFinite(ngnPerUsd) || ngnPerUsd <= 0) throw new Error("Invalid rate");
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) throw new Error("Invalid decimals");
   const ngnMicro = BigInt(Math.round(ngn * 1_000_000));
-  const rateMicro = BigInt(Math.round(ngnPerUsdc * 1_000_000));
-  const base = ceilDiv(ngnMicro * 10n ** BigInt(USDC_DECIMALS), rateMicro);
+  const rateMicro = BigInt(Math.round(ngnPerUsd * 1_000_000));
+  const base = ceilDiv(ngnMicro * 10n ** BigInt(decimals), rateMicro);
   return ceilDiv(base * BigInt(10_000 + feeBps), 10_000n);
 }
 
-export function formatUsdc(units: bigint): string {
-  const whole = units / 1_000_000n;
-  const frac = (units % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
-  const fracShown = frac.length < 2 ? frac.padEnd(2, "0") : frac;
-  return `${whole}.${fracShown}`;
+/** Human-readable token amount, e.g. 1_010_000n with 6 decimals -> "1.01". */
+export function formatUnitsShort(units: bigint, decimals = 6, maxFraction = 6): string {
+  const scale = 10n ** BigInt(decimals);
+  const whole = units / scale;
+  let frac = (units % scale).toString().padStart(decimals, "0").slice(0, maxFraction).replace(/0+$/, "");
+  if (frac.length < 2) frac = frac.padEnd(2, "0");
+  return `${whole.toLocaleString("en-US")}.${frac}`;
 }
 
 export function formatNgn(n: number): string {

@@ -1,5 +1,5 @@
 import "server-only";
-import type { Order } from "../types";
+import type { Order, Schedule } from "../types";
 
 // Order storage. Uses Upstash Redis (REST) when configured, otherwise an in-process map.
 // The in-memory store is fine for `next dev` and a single-instance demo; use Upstash on Vercel.
@@ -14,11 +14,20 @@ interface Store {
   /** Short-lived lock so two verify requests can't deliver the same order twice. */
   lock(key: string, seconds: number): Promise<boolean>;
   unlock(key: string): Promise<void>;
+  getSchedule(id: string): Promise<Schedule | null>;
+  putSchedule(s: Schedule): Promise<void>;
+  /** Schedule ids for one wallet, or all schedules when wallet is omitted. */
+  scheduleIds(wallet?: string): Promise<string[]>;
 }
 
-type Mem = { orders: Map<string, Order>; sigs: Map<string, string>; locks: Map<string, number> };
+type Mem = {
+  orders: Map<string, Order>;
+  sigs: Map<string, string>;
+  locks: Map<string, number>;
+  schedules: Map<string, Schedule>;
+};
 const g = globalThis as unknown as { __biloMem?: Mem };
-const mem: Mem = (g.__biloMem ??= { orders: new Map(), sigs: new Map(), locks: new Map() });
+const mem: Mem = (g.__biloMem ??= { orders: new Map(), sigs: new Map(), locks: new Map(), schedules: new Map() });
 
 const memoryStore: Store = {
   async getOrder(id) {
@@ -42,6 +51,16 @@ const memoryStore: Store = {
   },
   async unlock(key) {
     mem.locks.delete(key);
+  },
+  async getSchedule(id) {
+    return mem.schedules.get(id) ?? null;
+  },
+  async putSchedule(sc) {
+    mem.schedules.set(sc.id, sc);
+  },
+  async scheduleIds(wallet) {
+    const all = [...mem.schedules.values()];
+    return (wallet ? all.filter((x) => x.wallet.toLowerCase() === wallet.toLowerCase()) : all).map((x) => x.id);
   },
 };
 
@@ -77,6 +96,18 @@ function upstashStore(url: string, token: string): Store {
     },
     async unlock(key) {
       await cmd("DEL", `bilo:lock:${key}`);
+    },
+    async getSchedule(id) {
+      const v = await cmd<string | null>("GET", `bilo:schedule:${id}`);
+      return v ? (JSON.parse(v) as Schedule) : null;
+    },
+    async putSchedule(sc) {
+      await cmd("SET", `bilo:schedule:${sc.id}`, JSON.stringify(sc));
+      await cmd("SADD", "bilo:schedules", sc.id);
+      await cmd("SADD", `bilo:wallet:${sc.wallet.toLowerCase()}:schedules`, sc.id);
+    },
+    async scheduleIds(wallet) {
+      return cmd<string[]>("SMEMBERS", wallet ? `bilo:wallet:${wallet.toLowerCase()}:schedules` : "bilo:schedules");
     },
   };
 }

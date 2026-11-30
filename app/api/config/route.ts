@@ -1,17 +1,18 @@
 import { json } from "@/lib/server/http";
-import { feeBps, getNgnPerUsdc } from "@/lib/server/rates";
+import { feeBps, getNgnPerUsd } from "@/lib/server/rates";
 import { vtpassConfigured } from "@/lib/server/vtpass";
-import { treasuryWallet } from "@/lib/solana";
+import { configured } from "@/lib/chain";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const { rate, source } = await getNgnPerUsdc();
+  const { rate, source } = await getNgnPerUsd();
   return json({
-    ngnPerUsdc: rate,
+    ngnPerUsd: rate,
     rateSource: source,
     feeBps: feeBps(),
     simulatedDelivery: !vtpassConfigured(),
-    treasuryConfigured: Boolean(treasuryWallet()),
+    contractsConfigured: configured,
+    autopayAgentConfigured: Boolean(process.env.BILO_AGENT_KEY),
   });
 }
