@@ -76,7 +76,7 @@ export function OrderTracker({
             {order.kind === "electricity" ? order.providerName : `${order.providerName} ${order.kind}`}
           </h2>
           <p className="mt-1 text-sm text-paper/60">
-            {order.kind === "electricity" ? `Meter ${order.meterNumber} · ${order.customerName}` : order.phone}
+            {order.kind === "electricity" ? `Meter ${order.meterNumber}${order.customerName ? ` · ${order.customerName}` : ""}` : order.phone}
             {order.variationName && ` · ${order.variationName}`}
           </p>
         </div>

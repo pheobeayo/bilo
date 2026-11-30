@@ -64,6 +64,7 @@ export type Schedule = {
   phone: string;
   meterNumber?: string;
   meterType?: "prepaid" | "postpaid";
+  customerName?: string;
   variationCode?: string;
   variationName?: string;
   amountNgn: number;
