@@ -44,6 +44,7 @@ Nigeria runs on prepaid: airtime, data and electricity units are bought **often 
 | 🌐 **Live app** | _add link_ |
 | 🎬 **Demo video** | _add link_ |
 | ⛓ **Network** | Aevum, the QDay post-quantum EVM testnet · tUSD8 |
+| 📜 **Contract** | [BiloPay, verified on the Aevum explorer](https://explorer-test.qday.info/address/0xf274614C4806300B43e29Cb8639Afd20dB5cEDDB?tab=contract) |
 
 > **Origin, stated openly.** Bilo began on 28 Nov 2026, inside this challenge's build window, as a Solana entry for the Dev3pack hackathon. This Aevum version is a rebuild. The Solidity contract, the EIP-712 quote flow, the autopay mandates and agent, the EVM wallet flow and the tests are all new and were written for Aevum during the build window. The bill catalogue, VTPass delivery and design carry over.
 
@@ -308,8 +309,10 @@ npm run e2e                     # APP_URL=http://localhost:3000 if not 3123
 | Contract | Address |
 |---|---|
 | tUSD8 (6 decimals) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) |
-| BiloPay | _add after `npm run deploy:aevum`_ |
-| Quote signer / agent | _add_ |
+| **BiloPay** ✅ verified | [`0xf274614C4806300B43e29Cb8639Afd20dB5cEDDB`](https://explorer-test.qday.info/address/0xf274614C4806300B43e29Cb8639Afd20dB5cEDDB?tab=contract) |
+| Quote signer (signs prices, holds no funds) | [`0x6Fb001662e6f382ba94795a1D2e14172A0981190`](https://explorer-test.qday.info/address/0x6Fb001662e6f382ba94795a1D2e14172A0981190) |
+| Autopay agent (gas only) | [`0xef2Ddc88090398F5c04e6Ce1CC52c7EDd9C3F816`](https://explorer-test.qday.info/address/0xef2Ddc88090398F5c04e6Ce1CC52c7EDd9C3F816) |
+| Owner & treasury | [`0x63E5a246937549b3ECcBB410AF42da54F999D172`](https://explorer-test.qday.info/address/0x63E5a246937549b3ECcBB410AF42da54F999D172) |
 | Example payment tx | _add_ |
 | Example autopay `charge` tx | _add_ |
 
