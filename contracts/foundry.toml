@@ -13,4 +13,4 @@ remappings = [
 ]
 
 [rpc_endpoints]
-aevum = "${AEVUM_RPC_URL}"
+aevum = "https://rpc-test.qday.info"

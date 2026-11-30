@@ -14,8 +14,8 @@ export const aevum = defineChain({
   id: CHAIN_ID,
   name: NETWORK_LABEL,
   nativeCurrency: {
-    name: process.env.NEXT_PUBLIC_NATIVE_SYMBOL || "QDAY",
-    symbol: process.env.NEXT_PUBLIC_NATIVE_SYMBOL || "QDAY",
+    name: process.env.NEXT_PUBLIC_NATIVE_SYMBOL || "tQDAY",
+    symbol: process.env.NEXT_PUBLIC_NATIVE_SYMBOL || "tQDAY",
     decimals: 18,
   },
   rpcUrls: { default: { http: [RPC_URL] } },

@@ -93,7 +93,7 @@ export function friendlyError(e: unknown): string {
   const msg = (e as { shortMessage?: string; message?: string })?.shortMessage || (e as Error)?.message || "Something went wrong";
   if (/user (rejected|denied)|rejected the request|denied transaction/i.test(msg)) return "You cancelled the request in your wallet.";
   if (/ERC20InsufficientBalance|insufficient balance|exceeds balance/i.test(msg)) return "Not enough tUSD8 in this wallet. Top up from the Aevum faucet.";
-  if (/insufficient funds/i.test(msg)) return "Not enough gas in this wallet. Get test QDAY from the Aevum faucet.";
+  if (/insufficient funds/i.test(msg)) return "Not enough gas in this wallet. Get test tQDAY from the Aevum faucet.";
   if (/QuoteExpired/.test(msg)) return "This price quote expired. Start again for a fresh one.";
   if (/OrderAlreadyPaid/.test(msg)) return "This order was already paid.";
   if (/EnforcedPause/.test(msg)) return "Payments are paused for maintenance. Try again shortly.";

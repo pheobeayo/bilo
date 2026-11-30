@@ -1,7 +1,6 @@
 // Deploy BiloPay to Aevum (QDay testnet).
 //
-//   AEVUM_RPC_URL=...  DEPLOYER_PRIVATE_KEY=0x...  \
-//   TUSD8_ADDRESS=0x...  TREASURY=0x...  QUOTE_SIGNER=0x...  AGENT=0x...  [OWNER=0x...] \
+//   DEPLOYER_PRIVATE_KEY=0x...  TREASURY=0x...  QUOTE_SIGNER=0x...  AGENT=0x...  [OWNER=0x...] \
 //   npm run deploy:aevum
 //
 // QUOTE_SIGNER and AGENT are the *addresses* of the keys Bilo's server holds
@@ -19,7 +18,8 @@ const { viem } = await network.create();
 const [deployer] = await viem.getWalletClients();
 const publicClient = await viem.getPublicClient();
 
-const token = addr("TUSD8_ADDRESS");
+// tUSD8 on Aevum Testnet (6 decimals), per qday.io/builder-challenge
+const token = addr("TUSD8_ADDRESS", "0x456569838f1d43009A91ebA4263147Afd7233483");
 const treasury = addr("TREASURY");
 const signer = addr("QUOTE_SIGNER");
 const agent = addr("AGENT");
@@ -34,6 +34,6 @@ console.log(`\nBiloPay deployed at ${bilo.address}`);
 console.log(`\nAdd to the app's .env.local:\n  NEXT_PUBLIC_BILO_PAY_ADDRESS=${bilo.address}`);
 console.log(`\nVerify the source (Blockscout-style explorer):`);
 console.log(
-  `  forge verify-contract ${bilo.address} src/BiloPay.sol:BiloPay --chain-id ${chainId} --verifier blockscout --verifier-url <EXPLORER>/api/ \\\n` +
+  `  forge verify-contract ${bilo.address} src/BiloPay.sol:BiloPay --chain-id ${chainId} --verifier blockscout --verifier-url https://explorer-test.qday.info/api/ \\\n` +
     `    --constructor-args $(cast abi-encode "c(address,address,address,address,address)" ${token} ${treasury} ${signer} ${agent} ${owner})`,
 );

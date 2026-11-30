@@ -17,7 +17,9 @@ export default defineConfig({
     aevum: {
       type: "http",
       chainType: "l1",
-      url: configVariable("AEVUM_RPC_URL"),
+      chainId: 44005,
+      // Defaults to the public Aevum RPC; override with AEVUM_RPC_URL.
+      url: process.env.AEVUM_RPC_URL ?? "https://rpc-test.qday.info",
       accounts: [configVariable("DEPLOYER_PRIVATE_KEY")],
     },
   },

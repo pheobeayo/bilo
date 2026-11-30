@@ -262,13 +262,12 @@ npm run e2e                     # APP_URL=http://localhost:3000 if not 3123
 
 ### B. Aevum testnet
 
-1. Add Aevum to your wallet and get test QDAY and tUSD8 from the faucet (details in the challenge starter kit).
-2. Create two fresh keys for the server: a **quote signer** and an **agent**. Fund the agent with a little QDAY for gas.
-3. Deploy:
+1. Add Aevum to your wallet (chain `44005`, RPC `https://rpc-test.qday.info`) and get tQDAY and tUSD8 from the [faucet](https://faucet.qday.info/en).
+2. Create two fresh keys for the server: a **quote signer** and an **agent**. Fund the agent with a little tQDAY for gas.
+3. Deploy (tUSD8 and the RPC default to the published Aevum values):
    ```bash
    cd contracts
-   AEVUM_RPC_URL=… DEPLOYER_PRIVATE_KEY=… \
-   TUSD8_ADDRESS=… TREASURY=… QUOTE_SIGNER=<signer address> AGENT=<agent address> \
+   DEPLOYER_PRIVATE_KEY=… TREASURY=… QUOTE_SIGNER=<signer address> AGENT=<agent address> \
    npm run deploy:aevum
    ```
 4. Verify the source. The script prints a `forge verify-contract … --verifier blockscout` command.
@@ -293,9 +292,22 @@ npm run e2e                     # APP_URL=http://localhost:3000 if not 3123
 
 ## ⛓ Testnet deployment
 
+**Network** (from [qday.io/build](https://qday.io/build))
+
+| | |
+|---|---|
+| Network | Aevum Testnet (QDay) |
+| Chain ID | `44005` (`0xABE5`) |
+| RPC | `https://rpc-test.qday.info` |
+| Explorer | [explorer-test.qday.info](https://explorer-test.qday.info) |
+| Faucet | [faucet.qday.info](https://faucet.qday.info/en) (tQDAY gas + tUSD8) |
+| Gas token | tQDAY (18 decimals) |
+
+**Contracts**
+
 | Contract | Address |
 |---|---|
-| tUSD8 | _from starter kit_ |
+| tUSD8 (6 decimals) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) |
 | BiloPay | _add after `npm run deploy:aevum`_ |
 | Quote signer / agent | _add_ |
 | Example payment tx | _add_ |
@@ -326,7 +338,7 @@ npm run e2e                     # APP_URL=http://localhost:3000 if not 3123
 - **FX:** tUSD8 is treated as $1 and naira are priced from the official USD/NGN rate. Mandates include a 10% buffer per top-up for rate moves.
 - **Delivery:** without VTPass keys, delivery is simulated (clearly labelled in the UI). Payments and mandates are real on-chain.
 - **Refunds:** if a provider fails after payment, the order is marked failed with an on-chain receipt. Refunds are handled manually for now.
-- **Gas:** users pay gas for `approve`, `pay`, `createMandate` and `revokeMandate`; the agent pays gas for `charge`.
+- **Gas:** users pay gas (tQDAY) for `approve`, `pay`, `createMandate` and `revokeMandate`; the agent pays gas for `charge`.
 - **EVM target:** compiled for `paris` (no `PUSH0`/`MCOPY`) for the widest EVM compatibility.
 
 ## 🗺 Roadmap
