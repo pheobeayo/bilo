@@ -272,7 +272,7 @@ export function BiloApp() {
         </section>
         </div>
 
-        <section className="w-full min-w-0 rounded-3xl border border-white/10 bg-[#151922]/90 p-1.5 shadow-2xl shadow-black/40 backdrop-blur sm:p-2 order-2">
+        <section className="w-full min-w-0 rounded-3xl border border-white/10 bg-[#151922]/90 p-1.5 shadow-2xl shadow-black/40 backdrop-blur-sm sm:p-2 order-2">
           {order ? (
             <OrderTracker initial={order} onDone={reset} onUpdate={remember} />
           ) : (
@@ -455,7 +455,7 @@ function NetworkPicker({ value, onChange }: { value: string; onChange: (id: stri
       <span className="label">Network</span>
       <div className="grid grid-cols-4 gap-1.5 min-[400px]:gap-2">
         {NETWORKS.map((n) => (
-          <button key={n.id} onClick={() => onChange(n.id)} aria-pressed={value === n.id} className={`flex min-w-0 flex-col items-center gap-1.5 rounded-xl border px-1 py-3 text-[13px] transition min-[400px]:text-sm ${value === n.id ? "border-lime bg-white/[0.06]" : "border-white/10 hover:border-white/30"}`}>
+          <button key={n.id} onClick={() => onChange(n.id)} aria-pressed={value === n.id} className={`flex min-w-0 flex-col items-center gap-1.5 rounded-xl border px-1 py-3 text-[13px] transition min-[400px]:text-sm ${value === n.id ? "border-lime bg-white/6" : "border-white/10 hover:border-white/30"}`}>
             <span className="h-3 w-3 rounded-full" style={{ background: n.color }} />
             {n.name}
           </button>

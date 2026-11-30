@@ -119,7 +119,7 @@ export function OrderTracker({
         <div className="mt-6 rounded-2xl border border-lime/30 bg-lime/10 p-4">
           {order.token ? (
             <>
-              <p className="label !text-lime">{order.kind === "electricity" ? "Your token" : "Receipt"}</p>
+              <p className="label text-lime!">{order.kind === "electricity" ? "Your token" : "Receipt"}</p>
               <div className="flex items-center justify-between gap-3">
                 <code className="min-w-0 font-mono text-base font-semibold tracking-wider sm:text-lg">
                   {order.token.split("-").map((g, i, all) => (
