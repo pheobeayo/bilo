@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { formatNgn, formatUsdc } from "@/lib/money";
-import { explorerTx } from "@/lib/solana";
+import { formatNgn, formatUnitsShort } from "@/lib/money";
+import { explorerTx, NETWORK_LABEL, TOKEN_SYMBOL } from "@/lib/chain";
 import type { OrderStatus, PublicOrder } from "@/lib/types";
 
 const STEPS: { key: OrderStatus[]; label: string }[] = [
-  { key: ["awaiting_payment"], label: "Signed in wallet" },
-  { key: ["verifying"], label: "Confirmed on Solana" },
+  { key: ["awaiting_payment"], label: "Paid from your wallet" },
+  { key: ["verifying"], label: `Confirmed on ${NETWORK_LABEL}` },
   { key: ["delivering"], label: "Delivering" },
   { key: ["delivered"], label: "Done" },
 ];
@@ -55,7 +55,7 @@ export function OrderTracker({
   }, [order.id, finished]);
 
   const idx = ORDER.indexOf(order.status);
-  const current = order.status === "awaiting_payment" && order.signature ? 1 : idx;
+  const current = order.status === "awaiting_payment" && order.txHash ? 1 : idx;
 
   async function copy(text: string) {
     try {
@@ -82,7 +82,10 @@ export function OrderTracker({
         </div>
         <div className="sm:text-right">
           <p className="font-display text-2xl font-bold">{formatNgn(order.amountNgn)}</p>
-          <p className="font-mono text-xs text-paper/50">{formatUsdc(BigInt(order.usdcUnits))} USDC</p>
+          <p className="font-mono text-xs text-paper/50">
+            {formatUnitsShort(BigInt(order.units), order.decimals)} {TOKEN_SYMBOL}
+          </p>
+          {order.mandateId !== undefined && <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-lime/80">paid by autopay agent</p>}
         </div>
       </div>
 
@@ -143,11 +146,14 @@ export function OrderTracker({
         </div>
       )}
 
-      {order.signature && (
-        <a href={explorerTx(order.signature)} target="_blank" rel="noreferrer" className="mt-6 block truncate font-mono text-xs text-paper/50 hover:text-lime">
-          tx {order.signature.slice(0, 20)}… on Solana Explorer ↗
-        </a>
-      )}
+      {order.txHash &&
+        (explorerTx(order.txHash) ? (
+          <a href={explorerTx(order.txHash)!} target="_blank" rel="noreferrer" className="mt-6 block truncate font-mono text-xs text-paper/50 hover:text-lime">
+            tx {order.txHash.slice(0, 18)}… on the {NETWORK_LABEL} explorer ↗
+          </a>
+        ) : (
+          <p className="mt-6 truncate font-mono text-xs text-paper/50">tx {order.txHash}</p>
+        ))}
 
       <button onClick={onDone} className="mt-6 w-full rounded-2xl border border-white/15 py-3.5 font-semibold transition hover:border-lime hover:text-lime">
         {finished ? "Pay another bill" : "Back (we'll keep tracking it)"}

@@ -1,28 +1,35 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey, Transaction } from "@solana/web3.js";
-import {
-  createAssociatedTokenAccountIdempotentInstruction,
-  createTransferCheckedInstruction,
-  getAssociatedTokenAddressSync,
-} from "@solana/spl-token";
+import { useAccount } from "wagmi";
+import type { Hex } from "viem";
 import { DISCOS, LIMITS, NETWORKS, detectNetwork, normalisePhone, type ServiceKind } from "@/lib/catalog";
-import { USDC_DECIMALS, formatNgn, formatUsdc, ngnToUsdcUnits } from "@/lib/money";
-import { CLUSTER, memoInstruction, treasuryWallet, usdcMint } from "@/lib/solana";
+import { formatNgn, formatUnitsShort, ngnToUnits } from "@/lib/money";
+import { aevum, FAUCET_URL, NETWORK_LABEL, TOKEN_SYMBOL, TUSD8_DECIMALS } from "@/lib/chain";
+import {
+  createMandate,
+  ensureAevum,
+  ensureAllowance,
+  friendlyError,
+  payQuote,
+  tokenBalance,
+  type QuotePayload,
+} from "@/lib/client/chain-actions";
 import type { PublicOrder } from "@/lib/types";
 import { OrderTracker } from "./OrderTracker";
+import { WalletButton } from "./WalletButton";
+import { AutopayList } from "./AutopayList";
 
-const WalletMultiButton = dynamic(
-  () => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton),
-  { ssr: false },
-);
-
-type Config = { ngnPerUsdc: number; rateSource: string; feeBps: number; simulatedDelivery: boolean; treasuryConfigured: boolean };
+type Config = {
+  ngnPerUsd: number;
+  rateSource: string;
+  feeBps: number;
+  simulatedDelivery: boolean;
+  contractsConfigured: boolean;
+  autopayAgentConfigured: boolean;
+};
 type Plan = { code: string; name: string; amountNgn: number };
-type Payment = { mint: string; destination: string; units: string; memo: string };
+type Mode = "pay" | "autopay";
 
 const TABS: { id: ServiceKind; label: string; short: string; blurb: string }[] = [
   { id: "airtime", label: "Airtime", short: "Airtime", blurb: "Top up any line" },
@@ -31,12 +38,18 @@ const TABS: { id: ServiceKind; label: string; short: string; blurb: string }[] =
 ];
 const AIRTIME_PRESETS = [100, 200, 500, 1000, 2000, 5000];
 const POWER_PRESETS = [2000, 5000, 10000, 20000];
+const FREQUENCIES = [
+  { days: 7, label: "Weekly" },
+  { days: 14, label: "Every 2 weeks" },
+  { days: 30, label: "Monthly" },
+];
+const DURATIONS = [3, 6, 12];
 
 export function BiloApp() {
-  const { connection } = useConnection();
-  const { publicKey, sendTransaction, connected } = useWallet();
+  const { address, isConnected, chainId } = useAccount();
 
   const [config, setConfig] = useState<Config | null>(null);
+  const [mode, setMode] = useState<Mode>("pay");
   const [tab, setTab] = useState<ServiceKind>("airtime");
   const [phone, setPhone] = useState("");
   const [networkId, setNetworkId] = useState<string>("mtn");
@@ -48,17 +61,21 @@ export function BiloApp() {
   const [meter, setMeter] = useState("");
   const [meterType, setMeterType] = useState<"prepaid" | "postpaid">("prepaid");
   const [meterName, setMeterName] = useState<string | null>(null);
+  const [everyDays, setEveryDays] = useState(7);
+  const [months, setMonths] = useState(6);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [usdcBalance, setUsdcBalance] = useState<bigint | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [balance, setBalance] = useState<bigint | null>(null);
   const [order, setOrder] = useState<PublicOrder | null>(null);
   const [history, setHistory] = useState<PublicOrder[]>([]);
+  const [autopayVersion, setAutopayVersion] = useState(0);
 
   const loadConfig = useCallback(() => {
     fetch("/api/config", { cache: "no-store" }).then((r) => r.json()).then(setConfig).catch(() => {});
   }, []);
 
-  // Keep the displayed rate fresh so the estimate matches the quote the server will lock.
+  // Keep the displayed rate fresh so the estimate matches the quote the server will sign.
   useEffect(() => {
     loadConfig();
     const t = setInterval(loadConfig, 60_000);
@@ -67,7 +84,7 @@ export function BiloApp() {
 
   useEffect(() => {
     try {
-      setHistory(JSON.parse(localStorage.getItem("bilo:history") || "[]"));
+      setHistory(JSON.parse(localStorage.getItem("bilo:history:evm") || "[]"));
     } catch {
       /* storage unavailable */
     }
@@ -92,16 +109,16 @@ export function BiloApp() {
 
   useEffect(() => setMeterName(null), [disco, meter, meterType]);
 
+  const onAevum = isConnected && chainId === aevum.id;
+
   const refreshBalance = useCallback(async () => {
-    if (!publicKey || !config) return setUsdcBalance(null);
+    if (!address || !onAevum || !config?.contractsConfigured) return setBalance(null);
     try {
-      const ata = getAssociatedTokenAddressSync(usdcMint(), publicKey);
-      const b = await connection.getTokenAccountBalance(ata);
-      setUsdcBalance(BigInt(b.value.amount));
+      setBalance(await tokenBalance(address));
     } catch {
-      setUsdcBalance(0n);
+      setBalance(null);
     }
-  }, [publicKey, connection, config]);
+  }, [address, onAevum, config?.contractsConfigured]);
   useEffect(() => {
     refreshBalance();
   }, [refreshBalance]);
@@ -114,7 +131,7 @@ export function BiloApp() {
   const estimate = useMemo(() => {
     if (!config || amountNgn <= 0) return null;
     try {
-      return ngnToUsdcUnits(amountNgn, config.ngnPerUsdc, config.feeBps);
+      return ngnToUnits(amountNgn, config.ngnPerUsd, config.feeBps, TUSD8_DECIMALS);
     } catch {
       return null;
     }
@@ -124,10 +141,14 @@ export function BiloApp() {
   const phoneOk = normalisePhone(phone) !== null;
   const formOk =
     phoneOk &&
-    (tab === "data"
-      ? Boolean(planCode)
-      : amountNgn >= limits.min && amountNgn <= limits.max) &&
+    (tab === "data" ? Boolean(planCode) : amountNgn >= limits.min && amountNgn <= limits.max) &&
     (tab !== "electricity" || Boolean(meterName));
+
+  function billBody() {
+    if (tab === "airtime") return { kind: tab, provider: networkId, phone, amountNgn };
+    if (tab === "data") return { kind: tab, provider: networkId, phone, variationCode: planCode };
+    return { kind: tab, provider: disco, phone, meterNumber: meter.trim(), meterType, amountNgn };
+  }
 
   async function checkMeter() {
     setError(null);
@@ -152,7 +173,7 @@ export function BiloApp() {
     setHistory((h) => {
       const next = [o, ...h.filter((x) => x.id !== o.id)].slice(0, 8);
       try {
-        localStorage.setItem("bilo:history", JSON.stringify(next));
+        localStorage.setItem("bilo:history:evm", JSON.stringify(next));
       } catch {
         /* ignore */
       }
@@ -161,54 +182,103 @@ export function BiloApp() {
   }
 
   async function pay() {
-    if (!publicKey) return;
+    if (!address) return;
     setError(null);
+    setNotice(null);
     try {
+      await ensureAevum();
       setBusy("Locking your quote…");
-      const body =
-        tab === "airtime"
-          ? { kind: tab, wallet: publicKey.toBase58(), provider: networkId, phone, amountNgn }
-          : tab === "data"
-            ? { kind: tab, wallet: publicKey.toBase58(), provider: networkId, phone, variationCode: planCode }
-            : { kind: tab, wallet: publicKey.toBase58(), provider: disco, phone, meterNumber: meter.trim(), meterType, amountNgn };
-      const r = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const created = (await r.json()) as { order?: PublicOrder; payment?: Payment; error?: string };
+      const r = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...billBody(), wallet: address }),
+      });
+      const created = (await r.json()) as {
+        order?: PublicOrder;
+        payment?: { quote: QuotePayload; signature: Hex };
+        error?: string;
+      };
       if (!r.ok || !created.order || !created.payment) throw new Error(created.error || "Could not create order");
       const { order: o, payment } = created;
+      setConfig((c) => (c ? { ...c, ngnPerUsd: o.rateNgnPerUsd, feeBps: o.feeBps } : c));
 
-      setConfig((c) => (c ? { ...c, ngnPerUsdc: o.rateNgnPerUsdc, feeBps: o.feeBps } : c));
-      const units = BigInt(payment.units);
-      if (usdcBalance !== null && usdcBalance < units) {
+      const units = BigInt(payment.quote.amount);
+      const held = await tokenBalance(address).catch(() => null);
+      if (held !== null && held < units) {
         throw new Error(
-          usdcBalance === 0n
-            ? "This wallet has no devnet USDC. Check you're on the right account and on Devnet, or grab some at faucet.circle.com."
-            : `You need ${formatUsdc(units)} USDC but hold ${formatUsdc(usdcBalance)}. Top up at faucet.circle.com.`,
+          `You need ${formatUnitsShort(units, TUSD8_DECIMALS)} ${TOKEN_SYMBOL} but hold ${formatUnitsShort(held, TUSD8_DECIMALS)}.` +
+            (FAUCET_URL ? " Top up from the Aevum faucet." : ""),
         );
       }
 
-      setBusy("Approve in your wallet…");
-      const mint = new PublicKey(payment.mint);
-      const dest = new PublicKey(payment.destination);
-      const owner = treasuryWallet();
-      if (!owner) throw new Error("Treasury wallet is not configured");
-      const source = getAssociatedTokenAddressSync(mint, publicKey);
-      const tx = new Transaction().add(
-        // No-op if the treasury's USDC account already exists.
-        createAssociatedTokenAccountIdempotentInstruction(publicKey, dest, owner, mint),
-        createTransferCheckedInstruction(source, mint, dest, publicKey, units, USDC_DECIMALS),
-        memoInstruction(payment.memo, publicKey),
-      );
-      const signature = await sendTransaction(tx, connection);
+      await ensureAllowance(address, units, setBusy);
+      setBusy("Confirm the payment in your wallet…");
+      const txHash = await payQuote(payment.quote, payment.signature);
 
-      // Bind the signature to the order straight away; the tracker polls until it confirms.
+      // Attach the transaction to the order straight away; the tracker polls until it confirms.
       setBusy(null);
-      const withSig = { ...o, signature, status: "verifying" as const };
-      setOrder(withSig);
-      remember(withSig);
-      fetch(`/api/orders/${o.id}/pay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ signature }) }).catch(() => {});
+      const withTx = { ...o, txHash, status: "verifying" as const };
+      setOrder(withTx);
+      remember(withTx);
+      fetch(`/api/orders/${o.id}/pay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash }),
+      }).catch(() => {});
     } catch (e) {
-      const msg = (e as Error).message || "Payment cancelled";
-      setError(/reject|cancel|declin/i.test(msg) ? "You cancelled the transaction in your wallet." : msg);
+      setError(friendlyError(e));
+      setBusy(null);
+    }
+  }
+
+  async function setUpAutopay() {
+    if (!address) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await ensureAevum();
+      setBusy("Working out your limits…");
+      const r = await fetch("/api/autopay/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...billBody(), everyDays }),
+      });
+      const plan = await r.json();
+      if (!r.ok) throw new Error(plan.error || "Could not prepare autopay");
+
+      const periodCap = BigInt(plan.periodCap);
+      const maxPerCharge = BigInt(plan.maxPerCharge);
+      const periods = BigInt(Math.ceil((months * 30) / 30));
+      // Approve only what this mandate could ever use over its whole life.
+      await ensureAllowance(address, periodCap * periods, setBusy);
+
+      setBusy("Confirm the autopay permission in your wallet…");
+      const expiry = Math.floor(Date.now() / 1000) + months * 30 * 24 * 60 * 60;
+      const { hash, mandateId } = await createMandate({
+        targetHash: plan.targetHash,
+        maxPerCharge,
+        periodCap,
+        periodSeconds: plan.periodSeconds,
+        expiry,
+      });
+
+      setBusy("Registering with the Bilo agent…");
+      const reg = await fetch("/api/autopay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...billBody(), wallet: address, mandateId, txHash: hash, everyDays }),
+      });
+      const regBody = await reg.json();
+      if (!reg.ok) throw new Error(regBody.error || "Could not register autopay");
+
+      setNotice(
+        `Autopay is on. Bilo will pay ${formatNgn(plan.amountNgn)} to ${plan.providerName} ${FREQUENCIES.find((f) => f.days === everyDays)?.label.toLowerCase()}, never more than ${formatUnitsShort(periodCap, TUSD8_DECIMALS)} ${TOKEN_SYMBOL} in 30 days.`,
+      );
+      setAutopayVersion((v) => v + 1);
+      refreshBalance();
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
       setBusy(null);
     }
   }
@@ -216,7 +286,12 @@ export function BiloApp() {
   function reset() {
     setOrder(null);
     refreshBalance();
+    setAutopayVersion((v) => v + 1);
   }
+
+  const notReady = config && !config.contractsConfigured;
+  const freqLabel = FREQUENCIES.find((f) => f.days === everyDays)?.label ?? "";
+  const chargesPer30 = Math.max(1, Math.ceil(30 / everyDays));
 
   return (
     <div className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col px-4 pb-10 sm:px-6 sm:pb-16">
@@ -224,60 +299,87 @@ export function BiloApp() {
         <a href="/" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
           <Logo />
           <span className="font-display text-2xl font-extrabold tracking-tight">bilo</span>
-          <span className="ml-0.5 hidden rounded-full border border-lime/40 min-[360px]:inline-block px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-lime">
-            {CLUSTER === "mainnet-beta" ? "mainnet" : CLUSTER}
+          <span className="ml-0.5 hidden rounded-full border border-lime/40 px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-lime min-[380px]:inline-block">
+            {NETWORK_LABEL}
           </span>
         </a>
-        <span className="bilo-connect shrink-0">
-          <WalletMultiButton />
-        </span>
+        <WalletButton />
       </header>
 
       <main className="flex flex-1 flex-col gap-8 pt-2 sm:gap-10 sm:pt-6 lg:grid lg:grid-cols-[1.05fr_1fr] lg:items-start lg:gap-14 lg:pt-14">
         <div className="contents lg:sticky lg:top-10 lg:flex lg:flex-col lg:gap-12">
-        <section className="order-1">
-          <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-lime sm:mb-4 sm:text-xs">USDC → naira bills, in one signature</p>
-          <h1 className="font-display text-[2.6rem] font-extrabold leading-[0.95] tracking-tight min-[400px]:text-5xl xl:text-6xl">
-            Your stablecoins,
-            <br />
-            <span className="text-lime">paying real bills.</span>
-          </h1>
-          <p className="mt-4 max-w-md text-base leading-relaxed text-paper/70 sm:mt-6 sm:text-lg">
-            Buy airtime, data and electricity tokens for any Nigerian line or meter, straight from a Solana wallet. No P2P desk, no
-            waiting for naira to land, no extra apps.
-          </p>
-        </section>
-
-        <section className="order-3">
-          <ol className="grid max-w-md gap-4 text-sm">
-            {[
-              ["01", "Pick a bill", "Airtime, data or a meter. We price it live in USDC."],
-              ["02", "Sign once", "One transfer with a memo that ties it to your order."],
-              ["03", "Get it delivered", "We confirm it on Solana, then top up the line or send the token."],
-            ].map(([n, t, d]) => (
-              <li key={n} className="flex gap-4">
-                <span className="font-mono text-lime">{n}</span>
-                <span>
-                  <span className="font-semibold text-paper">{t}.</span> <span className="text-paper/60">{d}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-          {config && (
-            <p className="mt-8 font-mono text-xs leading-relaxed text-paper/40">
-              1 USDC ≈ {formatNgn(config.ngnPerUsdc)} · fee {(config.feeBps / 100).toFixed(2)}%
-              {config.simulatedDelivery && " · delivery simulated (no VTPass keys)"}
+          <section className="order-1">
+            <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-lime sm:mb-4 sm:text-xs">
+              tUSD8 → naira bills · post-quantum rails
             </p>
-          )}
-        </section>
+            <h1 className="font-display text-[2.6rem] font-extrabold leading-[0.95] tracking-tight min-[400px]:text-5xl xl:text-6xl">
+              Your stablecoins,
+              <br />
+              <span className="text-lime">paying real bills.</span>
+            </h1>
+            <p className="mt-4 max-w-md text-base leading-relaxed text-paper/70 sm:mt-6 sm:text-lg">
+              Buy airtime, data and electricity tokens for any Nigerian line or meter with tUSD8 on Aevum. Pay once, or let
+              Bilo&apos;s agent top up for you within limits you set on-chain.
+            </p>
+          </section>
+
+          <section className="order-3">
+            <ol className="grid max-w-md gap-4 text-sm">
+              {[
+                ["01", "Pick a bill", "Airtime, data or a meter. Bilo signs a tUSD8 price quote you can't be overcharged on."],
+                ["02", "Pay or delegate", "Pay once, or grant a capped, expiring autopay permission locked to that line or meter."],
+                ["03", "Get it delivered", "Bilo reads the payment from Aevum, then tops up the line or sends the token."],
+              ].map(([n, t, d]) => (
+                <li key={n} className="flex gap-4">
+                  <span className="font-mono text-lime">{n}</span>
+                  <span>
+                    <span className="font-semibold text-paper">{t}.</span> <span className="text-paper/60">{d}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {config && (
+              <p className="mt-8 font-mono text-xs leading-relaxed text-paper/40">
+                1 tUSD8 ≈ {formatNgn(config.ngnPerUsd)} · fee {(config.feeBps / 100).toFixed(2)}%
+                {config.simulatedDelivery && " · delivery simulated (no VTPass keys)"}
+              </p>
+            )}
+          </section>
         </div>
 
-        <section className="w-full min-w-0 rounded-3xl border border-white/10 bg-[#151922]/90 p-1.5 shadow-2xl shadow-black/40 backdrop-blur-sm sm:p-2 order-2">
+        <section className="order-2 w-full min-w-0 rounded-3xl border border-white/10 bg-[#151922]/90 p-1.5 shadow-2xl shadow-black/40 backdrop-blur-sm sm:p-2">
           {order ? (
             <OrderTracker initial={order} onDone={reset} onUpdate={remember} />
           ) : (
             <div>
-              <div role="tablist" className="grid grid-cols-3 gap-1 rounded-2xl bg-black/30 p-1">
+              <div role="tablist" aria-label="Payment mode" className="mb-1.5 grid grid-cols-2 gap-1 rounded-2xl bg-black/30 p-1">
+                {(
+                  [
+                    ["pay", "Pay now", "One bill, one payment"],
+                    ["autopay", "Autopay", "Agent pays on schedule"],
+                  ] as const
+                ).map(([id, label, blurb]) => (
+                  <button
+                    key={id}
+                    role="tab"
+                    aria-selected={mode === id}
+                    onClick={() => {
+                      setMode(id);
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className={`rounded-xl px-3 py-2 text-left transition ${mode === id ? "bg-white/10 text-paper" : "text-paper/50 hover:text-paper"}`}
+                  >
+                    <span className="block text-sm font-bold">
+                      {label}
+                      {id === "autopay" && <span className="ml-1.5 rounded-full bg-lime/15 px-1.5 py-0.5 align-middle font-mono text-[9px] uppercase tracking-wider text-lime">agent</span>}
+                    </span>
+                    <span className="hidden text-[11px] text-paper/40 min-[400px]:block">{blurb}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div role="tablist" aria-label="Bill type" className="grid grid-cols-3 gap-1 rounded-2xl bg-black/30 p-1">
                 {TABS.map((t) => (
                   <button
                     key={t.id}
@@ -370,7 +472,9 @@ export function BiloApp() {
                   </div>
                 ) : (
                   <div>
-                    <label className="label" htmlFor="amount">Amount (₦{limits.min.toLocaleString()}–₦{limits.max.toLocaleString()})</label>
+                    <label className="label" htmlFor="amount">
+                      {mode === "autopay" ? "Amount each time" : "Amount"} (₦{limits.min.toLocaleString()}–₦{limits.max.toLocaleString()})
+                    </label>
                     <input id="amount" inputMode="numeric" className="field font-mono text-lg" value={amount} onChange={(e) => { const v = e.target.value.replace(/\D/g, ""); setAmount(v ? Number(v) : ""); }} />
                     <div className="mt-2 flex flex-wrap gap-2">
                       {(tab === "electricity" ? POWER_PRESETS : AIRTIME_PRESETS).map((v) => (
@@ -382,54 +486,105 @@ export function BiloApp() {
                   </div>
                 )}
 
+                {mode === "autopay" && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <span className="label">How often</span>
+                      <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 p-1">
+                        {FREQUENCIES.map((f) => (
+                          <button key={f.days} onClick={() => setEveryDays(f.days)} className={`rounded-lg px-1 py-2 text-xs font-semibold ${everyDays === f.days ? "bg-white/10 text-paper" : "text-paper/50"}`}>
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="label">Permission lasts</span>
+                      <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 p-1">
+                        {DURATIONS.map((m) => (
+                          <button key={m} onClick={() => setMonths(m)} className={`rounded-lg px-1 py-2 text-xs font-semibold ${months === m ? "bg-white/10 text-paper" : "text-paper/50"}`}>
+                            {m} months
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="rounded-2xl border border-dashed border-white/15 bg-black/20 p-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className="text-sm text-paper/60">You pay</span>
+                    <span className="text-sm text-paper/60">{mode === "autopay" ? "Each top-up" : "You pay"}</span>
                     <span className="font-display text-[1.7rem] font-bold leading-tight min-[400px]:text-3xl">
-                      {estimate !== null ? formatUsdc(estimate) : "0.00"} <span className="text-base text-paper/50">USDC</span>
+                      {estimate !== null ? formatUnitsShort(estimate, TUSD8_DECIMALS) : "0.00"} <span className="text-base text-paper/50">{TOKEN_SYMBOL}</span>
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap justify-between gap-x-3 gap-y-0.5 font-mono text-[11px] text-paper/40 sm:text-xs">
                     <span>{amountNgn > 0 ? formatNgn(amountNgn) : "—"} bill</span>
-                    <span>
-                      {publicKey && usdcBalance !== null ? `balance ${formatUsdc(usdcBalance)} USDC` : "final price locked at checkout"}
-                    </span>
+                    <span>{onAevum && balance !== null ? `balance ${formatUnitsShort(balance, TUSD8_DECIMALS)} ${TOKEN_SYMBOL}` : "price locked when you pay"}</span>
                   </div>
+                  {mode === "autopay" && estimate !== null && (
+                    <ul className="mt-3 space-y-1 border-t border-white/10 pt-3 text-xs text-paper/60">
+                      <li>
+                        • Locked to <strong className="text-paper">this {tab === "electricity" ? "meter" : "line"} only</strong>, paid {freqLabel.toLowerCase()}
+                      </li>
+                      <li>• Max ~{formatUnitsShort((estimate * 11n) / 10n, TUSD8_DECIMALS)} {TOKEN_SYMBOL} per top-up (10% buffer for rate moves)</li>
+                      <li>• Max ~{formatUnitsShort(((estimate * 11n) / 10n) * BigInt(chargesPer30), TUSD8_DECIMALS)} {TOKEN_SYMBOL} per 30 days, ends after {months} months</li>
+                      <li>• Turn it off any time; it stops instantly on-chain</li>
+                    </ul>
+                  )}
                 </div>
 
                 {error && <p role="alert" className="rounded-xl bg-coral/10 px-4 py-3 text-sm text-coral">{error}</p>}
-                {config && !config.treasuryConfigured && (
-                  <p className="rounded-xl bg-coral/10 px-4 py-3 text-sm text-coral">Set NEXT_PUBLIC_TREASURY_WALLET in .env.local to accept payments.</p>
+                {notice && <p role="status" className="rounded-xl border border-lime/30 bg-lime/10 px-4 py-3 text-sm text-paper">{notice}</p>}
+                {notReady && (
+                  <p className="rounded-xl bg-coral/10 px-4 py-3 text-sm text-coral">
+                    Contract addresses aren&apos;t set yet. Add NEXT_PUBLIC_TUSD8_ADDRESS and NEXT_PUBLIC_BILO_PAY_ADDRESS to .env.local.
+                  </p>
+                )}
+                {mode === "autopay" && config && !config.autopayAgentConfigured && (
+                  <p className="rounded-xl bg-coral/10 px-4 py-3 text-sm text-coral">The autopay agent key (BILO_AGENT_KEY) isn&apos;t set on the server.</p>
                 )}
 
-                {connected ? (
-                  <button disabled={!formOk || !!busy || !config?.treasuryConfigured} onClick={pay} className="w-full rounded-2xl bg-lime py-4 font-display text-lg font-bold text-ink transition hover:bg-lime-deep disabled:cursor-not-allowed disabled:opacity-40">
-                    {busy ?? (estimate !== null ? `Pay ${formatUsdc(estimate)} USDC` : "Pay with USDC")}
+                {isConnected ? (
+                  <button
+                    disabled={!formOk || !!busy || !!notReady}
+                    onClick={mode === "autopay" ? setUpAutopay : pay}
+                    className="w-full rounded-2xl bg-lime py-4 font-display text-lg font-bold text-ink transition hover:bg-lime-deep disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {busy ??
+                      (mode === "autopay"
+                        ? "Set up autopay"
+                        : estimate !== null
+                          ? `Pay ${formatUnitsShort(estimate, TUSD8_DECIMALS)} ${TOKEN_SYMBOL}`
+                          : `Pay with ${TOKEN_SYMBOL}`)}
                   </button>
                 ) : (
-                  <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/10 py-4">
-                    <span className="text-sm text-paper/60">Connect a Solana wallet to pay</span>
-                    <span className="bilo-connect">
-                      <WalletMultiButton />
-                    </span>
+                  <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/10 px-4 py-4">
+                    <span className="text-sm text-paper/60">Connect a wallet to pay with {TOKEN_SYMBOL}</span>
+                    <WalletButton />
                   </div>
                 )}
-                {busy && connected && <p className="text-center text-xs text-paper/40">{busy}</p>}
+                {busy && isConnected && <p className="text-center text-xs text-paper/40">{busy}</p>}
               </div>
             </div>
           )}
 
-          {!order && history.length > 0 && (
+          {!order && mode === "autopay" && address && (
+            <AutopayList wallet={address} version={autopayVersion} onOrder={(o) => { setOrder(o); remember(o); }} />
+          )}
+
+          {!order && mode === "pay" && history.length > 0 && (
             <div className="border-t border-white/5 px-5 py-4">
               <p className="label">Recent</p>
               <ul className="space-y-1.5">
                 {history.slice(0, 4).map((h) => (
                   <li key={h.id}>
-                    <button onClick={() => setOrder(h)} className="flex w-full justify-between rounded-lg px-2 py-1.5 text-left text-sm hover:bg-white/5">
-                      <span>
+                    <button onClick={() => setOrder(h)} className="flex w-full justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-white/5">
+                      <span className="truncate">
                         {h.providerName} {h.kind} · {formatNgn(h.amountNgn)}
+                        {h.mandateId !== undefined && <span className="ml-1 text-lime/80">· autopay</span>}
                       </span>
-                      <span className="font-mono text-xs text-paper/40">{h.status.replace("_", " ")}</span>
+                      <span className="shrink-0 font-mono text-xs text-paper/40">{h.status.replace("_", " ")}</span>
                     </button>
                   </li>
                 ))}
@@ -439,11 +594,13 @@ export function BiloApp() {
         </section>
       </main>
 
-      <footer className="mt-12 flex flex-col gap-2 sm:mt-16 sm:flex-row sm:flex-wrap sm:justify-between sm:gap-3 border-t border-white/5 pt-6 font-mono text-xs text-paper/40">
-        <span>Bilo · built on Solana for the Dev3pack Global Hackathon</span>
-        <a className="hover:text-lime" href="https://faucet.circle.com" target="_blank" rel="noreferrer">
-          Need devnet USDC? faucet.circle.com ↗
-        </a>
+      <footer className="mt-12 flex flex-col gap-2 border-t border-white/5 pt-6 font-mono text-xs text-paper/40 sm:mt-16 sm:flex-row sm:flex-wrap sm:justify-between sm:gap-3">
+        <span>Bilo · tUSD8 bill payments on Aevum (QDay testnet)</span>
+        {FAUCET_URL && (
+          <a className="hover:text-lime" href={FAUCET_URL} target="_blank" rel="noreferrer">
+            Need test tUSD8? Aevum faucet ↗
+          </a>
+        )}
       </footer>
     </div>
   );

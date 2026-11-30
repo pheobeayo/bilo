@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import "@solana/wallet-adapter-react-ui/styles.css";
 import "./globals.css";
-import { WalletProviders } from "@/components/WalletProviders";
+import { Providers } from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "Bilo · Pay Nigerian bills with USDC on Solana",
-  description: "Airtime, data and electricity tokens paid for in USDC on Solana. Connect a wallet, pick a bill, done.",
+  title: "Bilo · Pay Nigerian bills with tUSD8 on Aevum",
+  description: "Airtime, data and electricity paid in tUSD8 on Aevum (QDay). Pay once, or let the Bilo agent top up within on-chain limits you set.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -20,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className="min-h-screen">
-        <WalletProviders>{children}</WalletProviders>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );
