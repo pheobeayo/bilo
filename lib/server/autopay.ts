@@ -185,6 +185,7 @@ export async function runSchedule(s: Schedule): Promise<Order> {
     try {
       hash = await chargeMandate(s.wallet, BigInt(s.mandateId), order.chainOrderId, units);
     } catch (e) {
+      console.error("[autopay] charge failed", { schedule: s.id, mandateId: s.mandateId, units: units.toString() }, e);
       const message = explainRevert(e);
       await store.putOrder({ ...order, status: "failed", error: message, updatedAt: Date.now() });
       await store.putSchedule({ ...s, lastRun: { at: Date.now(), orderId: id, ok: false, message }, nextRunAt: Date.now() + DAY });

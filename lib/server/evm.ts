@@ -2,6 +2,7 @@ import "server-only";
 import {
   createPublicClient,
   createWalletClient,
+  decodeErrorResult,
   decodeEventLog,
   http,
   isAddressEqual,
@@ -183,18 +184,54 @@ export async function chargeMandate(user: Address, id: bigint, orderId: Hex, amo
   return wallet.writeContract(request);
 }
 
-/** Turn a contract revert into a sentence a person can act on. */
-export function explainRevert(e: unknown): string {
-  // viem keeps the decoded custom-error name deep in the cause chain; collect every message we can.
+// Standard OpenZeppelin ERC-20 errors, so token reverts (e.g. allowance, balance) can be named too.
+const erc20ErrorsAbi = [
+  { type: "error", name: "ERC20InsufficientAllowance", inputs: [{ type: "address" }, { type: "uint256" }, { type: "uint256" }] },
+  { type: "error", name: "ERC20InsufficientBalance", inputs: [{ type: "address" }, { type: "uint256" }, { type: "uint256" }] },
+  { type: "error", name: "ERC20InvalidSpender", inputs: [{ type: "address" }] },
+  { type: "error", name: "ERC20InvalidReceiver", inputs: [{ type: "address" }] },
+] as const;
+
+/** Every message, error name and raw revert payload found anywhere in an error's cause chain. */
+export function describeError(e: unknown): { text: string; errorName?: string } {
   const parts: string[] = [];
+  let errorName: string | undefined;
   let cur: unknown = e;
-  for (let i = 0; cur && i < 6; i++) {
-    const c = cur as { shortMessage?: string; message?: string; data?: { errorName?: string }; metaMessages?: string[]; cause?: unknown };
-    parts.push(c.data?.errorName ?? "", c.shortMessage ?? "", ...(c.metaMessages ?? []));
+  for (let i = 0; cur && i < 8; i++) {
+    const c = cur as {
+      name?: string;
+      shortMessage?: string;
+      message?: string;
+      details?: string;
+      reason?: string;
+      data?: unknown;
+      metaMessages?: string[];
+      cause?: unknown;
+    };
+    if (c.data && typeof c.data === "object" && "errorName" in (c.data as object)) {
+      errorName ??= String((c.data as { errorName?: string }).errorName);
+    }
+    const raw = typeof c.data === "string" ? c.data : undefined;
+    if (!errorName && raw && /^0x[0-9a-fA-F]{8}/.test(raw)) {
+      for (const abi of [biloPayAbi, erc20ErrorsAbi]) {
+        try {
+          errorName = decodeErrorResult({ abi, data: raw as Hex }).errorName;
+          break;
+        } catch {
+          /* not this ABI */
+        }
+      }
+      if (!errorName) parts.push(`revert data ${raw.slice(0, 10)}`);
+    }
+    parts.push(c.name ?? "", c.shortMessage ?? "", c.reason ?? "", c.details ?? "", ...(c.metaMessages ?? []), c.message ?? "");
     cur = c.cause;
   }
-  parts.push((e as Error)?.message ?? "");
-  const msg = parts.join(" ");
+  return { text: [errorName ?? "", ...parts].filter(Boolean).join(" | "), errorName };
+}
+
+/** Turn a contract revert into a sentence a person can act on. */
+export function explainRevert(e: unknown): string {
+  const { text, errorName } = describeError(e);
   const map: Record<string, string> = {
     OverPeriodCap: "This month's autopay limit has been reached.",
     OverChargeCap: "This top-up is above the per-payment limit you set.",
@@ -205,7 +242,12 @@ export function explainRevert(e: unknown): string {
     EnforcedPause: "Payments are paused for maintenance.",
     ERC20InsufficientAllowance: "Bilo's spending approval ran out. Approve more tUSD8 to keep autopay going.",
     ERC20InsufficientBalance: "Not enough tUSD8 in the wallet.",
+    "exceeds the balance of the account": "The autopay agent is out of gas (tQDAY). Top it up from the faucet.",
+    "insufficient funds": "The autopay agent is out of gas (tQDAY). Top it up from the faucet.",
+    "is not configured": "The autopay agent key is missing or malformed on the server (BILO_AGENT_KEY).",
   };
-  for (const [k, v] of Object.entries(map)) if (msg.includes(k)) return v;
-  return (e as { shortMessage?: string })?.shortMessage?.slice(0, 160) || "The charge was rejected.";
+  for (const [k, v] of Object.entries(map)) if ((errorName ?? "") === k || text.includes(k)) return v;
+  // Unknown: keep the real reason (first useful line) rather than hiding it.
+  const firstLine = text.split(/\n/)[0].replace(/\s+/g, " ").trim();
+  return firstLine ? `The charge was rejected: ${firstLine.slice(0, 220)}` : "The charge was rejected.";
 }
