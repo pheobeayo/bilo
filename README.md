@@ -327,10 +327,11 @@ How the integration stays safe:
 | tUSD8 (6 decimals) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) |
 | **BiloPay** ✅ verified | [`0xf274614C4806300B43e29Cb8639Afd20dB5cEDDB`](https://explorer-test.qday.info/address/0xf274614C4806300B43e29Cb8639Afd20dB5cEDDB?tab=contract) |
 | Quote signer (signs prices, holds no funds) | [`0x6Fb001662e6f382ba94795a1D2e14172A0981190`](https://explorer-test.qday.info/address/0x6Fb001662e6f382ba94795a1D2e14172A0981190) |
-| Autopay agent (gas only) | [`0xef2Ddc88090398F5c04e6Ce1CC52c7EDd9C3F816`](https://explorer-test.qday.info/address/0xef2Ddc88090398F5c04e6Ce1CC52c7EDd9C3F816) |
+| Autopay agent (gas only) | [`0x7Cf6BC065a17a3bAC35da5B2f2480096fB0bbE3d`](https://explorer-test.qday.info/address/0x7Cf6BC065a17a3bAC35da5B2f2480096fB0bbE3d) |
 | Owner & treasury | [`0x63E5a246937549b3ECcBB410AF42da54F999D172`](https://explorer-test.qday.info/address/0x63E5a246937549b3ECcBB410AF42da54F999D172) |
 | Example payment tx (₦500 MTN airtime, delivered via VTPass sandbox) | [`0x9dadc700…21c763`](https://explorer-test.qday.info/tx/0x9dadc700929e404fa996e317939818b6408d0da89136d35afc5244db7321c763) |
-| Example autopay `charge` tx | _add_ |
+| Example autopay `charge` tx (agent pays mandate #5 within its caps) | [`0xb0021ec0…decf9ba`](https://explorer-test.qday.info/tx/0xb0021ec0e313db09797075deb2fceac126dbe6aa0718317f14064e339decf9ba) |
+| Agent key rotation (`setAgent`, owner only) | [`0x7e7b2fa2…eb633`](https://explorer-test.qday.info/tx/0x7e7b2fa2715c9236bf062960bd91af0c4435c973e72dff845a8b2d8ba00eb633) |
 
 ---
 
