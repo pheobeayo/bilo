@@ -25,6 +25,7 @@ type Config = {
   rateSource: string;
   feeBps: number;
   simulatedDelivery: boolean;
+  deliveryMode?: "simulated" | "sandbox" | "live";
   contractsConfigured: boolean;
   autopayAgentConfigured: boolean;
 };
@@ -341,7 +342,11 @@ export function BiloApp() {
             {config && (
               <p className="mt-8 font-mono text-xs leading-relaxed text-paper/40">
                 1 tUSD8 ≈ {formatNgn(config.ngnPerUsd)} · fee {(config.feeBps / 100).toFixed(2)}%
-                {config.simulatedDelivery && " · delivery simulated (no VTPass keys)"}
+                {config.deliveryMode === "sandbox"
+                  ? " · delivery via VTPass sandbox"
+                  : config.simulatedDelivery
+                    ? " · delivery simulated (no VTPass keys)"
+                    : " · delivery via VTPass"}
               </p>
             )}
           </section>
@@ -451,6 +456,30 @@ export function BiloApp() {
                   <input id="phone" inputMode="tel" autoComplete="tel" className="field font-mono" placeholder="0803 000 0000" value={phone} onChange={(e) => setPhone(e.target.value)} />
                   {phone && !phoneOk && <p className="mt-1.5 text-xs text-coral">That doesn&apos;t look like a Nigerian number yet.</p>}
                 </div>
+
+                {config?.deliveryMode === "sandbox" && (
+                  <div className="rounded-xl border border-white/10 bg-white/4 px-4 py-3 text-xs leading-relaxed text-paper/70">
+                    <p>
+                      <strong className="text-paper">VTPass sandbox:</strong> only test numbers are delivered. Any other number is
+                      paid on-chain but the top-up fails.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {tab !== "electricity" && (
+                        <button onClick={() => { setPhone("08011111111"); setNetworkId("mtn"); setNetworkTouched(true); }} className="rounded-full border border-lime/40 px-3 py-1 font-mono text-lime hover:bg-lime/10">
+                          Use 08011111111
+                        </button>
+                      )}
+                      {tab === "electricity" && (
+                        <button
+                          onClick={() => setMeter(meterType === "prepaid" ? "1111111111111" : "1010101010101")}
+                          className="rounded-full border border-lime/40 px-3 py-1 font-mono text-lime hover:bg-lime/10"
+                        >
+                          Use test {meterType} meter
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {tab === "data" ? (
                   <div>

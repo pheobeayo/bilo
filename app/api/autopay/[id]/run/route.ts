@@ -6,6 +6,7 @@ import { evmAddress, toPublic, UserError } from "@/lib/server/orders";
 import { store } from "@/lib/server/store";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const schema = z.object({
   wallet: evmAddress,

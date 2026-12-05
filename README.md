@@ -13,7 +13,7 @@
   <img alt="tUSD8" src="https://img.shields.io/badge/stablecoin-tUSD8-2775CA" />
   <img alt="Solidity" src="https://img.shields.io/badge/Solidity-0.8.28-363636?logo=solidity" />
   <img alt="Contract tests" src="https://img.shields.io/badge/contract%20tests-21%20passing-C6F24E" />
-  <img alt="App tests" src="https://img.shields.io/badge/app%20tests-12%20passing-C6F24E" />
+  <img alt="App tests" src="https://img.shields.io/badge/app%20tests-20%20passing-C6F24E" />
   <img alt="E2E" src="https://img.shields.io/badge/end--to--end-passing-C6F24E" />
   <img alt="Tailwind" src="https://img.shields.io/badge/Tailwind%20CSS-v4.3-38BDF8?logo=tailwindcss&logoColor=white" />
 </p>
@@ -219,7 +219,7 @@ await writeContract(config, {
 
 ```bash
 cd contracts && npm test        # 21 Solidity tests incl. fuzzing (Hardhat 3; also runs under `forge test`)
-cd .. && npm test               # 12 app tests: pricing, targets, receipt/mandate checks, VTPass parsing
+cd .. && npm test               # 20 app tests: pricing, targets, receipt/mandate checks, VTPass (against a fake sandbox)
 npm run e2e                     # full end-to-end against a local chain + the running app
 ```
 
@@ -285,9 +285,25 @@ npm run e2e                     # APP_URL=http://localhost:3000 if not 3123
 | `BILO_AGENT_KEY` | Sends `charge`; must match `BiloPay.agent`. Gas only. |
 | `CRON_SECRET` | Protects `/api/cron/autopay` |
 | `AEVUM_RPC_URL` | Optional private RPC for the server |
-| `VTPASS_*` | VTPass sandbox keys. Blank means simulated delivery (everything on-chain is still real). |
+| `VTPASS_BASE_URL`, `VTPASS_API_KEY`, `VTPASS_PUBLIC_KEY`, `VTPASS_SECRET_KEY` | VTPass delivery (see below). Blank keys mean simulated delivery; everything on-chain is still real. |
 | `UPSTASH_REDIS_REST_URL` / `_TOKEN` | Persistence on Vercel (otherwise in-memory) |
 | `NGN_PER_USD`, `FEE_BPS` | Fallback FX rate and fee (100 = 1%) |
+
+### VTPass delivery
+
+Bilo delivers airtime, data and electricity through the [VTPass API](https://www.vtpass.com/documentation/). Delivery runs in one of three modes:
+
+| Mode | When | Behaviour |
+|---|---|---|
+| Simulated | No VTPass keys | Delivery is mocked and labelled in the UI; payments are real on-chain |
+| Sandbox | `VTPASS_BASE_URL=https://sandbox.vtpass.com/api` | Real API calls. Only VTPass test values succeed: phone `08011111111` (airtime/data), prepaid meter `1111111111111`, postpaid meter `1010101010101`. The UI shows a one-tap "use test number" button. |
+| Live | `VTPASS_BASE_URL=https://vtpass.com/api` + funded VTPass wallet | Real top-ups and tokens |
+
+How the integration stays safe:
+- `request_id` is in VTPass's required `YYYYMMDDHHmm` Africa/Lagos format, and is saved **before** calling `/pay`.
+- Every call has a timeout. A timeout, "no response" or non-JSON answer leaves the order **pending**, and Bilo re-checks the same `request_id` with `/requery`. It never pays twice.
+- Tokens are read from `purchased_code`, `token`, `mainToken`, or `/requery`'s `content.transactions.extras`.
+- Meters are verified with `/merchant-verify` before payment, and data prices come from `/service-variations`.
 
 ---
 

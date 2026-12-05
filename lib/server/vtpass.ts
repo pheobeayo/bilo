@@ -17,6 +17,30 @@ export function vtpassConfigured() {
   return Boolean(process.env.VTPASS_API_KEY && process.env.VTPASS_SECRET_KEY && process.env.VTPASS_PUBLIC_KEY);
 }
 
+/** "simulated" (no keys), "sandbox" (sandbox.vtpass.com) or "live". */
+export function vtpassMode(): "simulated" | "sandbox" | "live" {
+  if (!vtpassConfigured()) return "simulated";
+  return /sandbox\./i.test(BASE()) ? "sandbox" : "live";
+}
+
+/** Thrown when VTPass doesn't answer in time or answers with something that isn't JSON. */
+export class VtpassUnavailable extends Error {}
+
+async function call<T>(path: string, init: RequestInit, timeoutMs: number): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE()}${path}`, { ...init, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    throw new VtpassUnavailable(`VTPass did not respond (${(e as Error).name})`);
+  }
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new VtpassUnavailable(`VTPass returned an unexpected response (HTTP ${res.status})`);
+  }
+}
+
 function getHeaders() {
   return { "api-key": process.env.VTPASS_API_KEY!, "public-key": process.env.VTPASS_PUBLIC_KEY! };
 }
@@ -65,13 +89,11 @@ export async function dataPlans(networkId: string): Promise<{ plans: Variation[]
   const hit = planCache.get(net.dataServiceId);
   if (hit && Date.now() - hit.at < 30 * 60 * 1000) return { plans: hit.plans, simulated: false };
 
-  const res = await fetch(`${BASE()}/service-variations?serviceID=${encodeURIComponent(net.dataServiceId)}`, {
-    headers: getHeaders(),
-    cache: "no-store",
-  });
-  const body = (await res.json()) as {
-    content?: { variations?: RawVariation[]; varations?: RawVariation[] };
-  };
+  const body = await call<{ content?: { variations?: RawVariation[]; varations?: RawVariation[] } }>(
+    `/service-variations?serviceID=${encodeURIComponent(net.dataServiceId)}`,
+    { headers: getHeaders() },
+    15_000,
+  );
   const raw = body.content?.variations ?? body.content?.varations ?? [];
   const plans = raw
     .map((v) => ({ code: v.variation_code, name: v.name, amountNgn: Number(v.variation_amount) }))
@@ -88,16 +110,19 @@ export async function verifyMeter(
   type: "prepaid" | "postpaid",
 ): Promise<{ ok: true; customerName: string; address?: string } | { ok: false; reason: string }> {
   if (!vtpassConfigured()) return { ok: true, customerName: "DEMO CUSTOMER", address: "Simulated mode" };
-  const res = await fetch(`${BASE()}/merchant-verify`, {
-    method: "POST",
-    headers: postHeaders(),
-    body: JSON.stringify({ billersCode: meterNumber, serviceID: discoId, type }),
-    cache: "no-store",
-  });
-  const body = (await res.json()) as {
+  let body: {
     code?: string;
     content?: { Customer_Name?: string; Address?: string; error?: string; WrongBillersCode?: boolean };
   };
+  try {
+    body = await call(
+      "/merchant-verify",
+      { method: "POST", headers: postHeaders(), body: JSON.stringify({ billersCode: meterNumber, serviceID: discoId, type }) },
+      15_000,
+    );
+  } catch {
+    return { ok: false, reason: "Couldn't reach the electricity company to check this meter. Please try again." };
+  }
   const c = body.content;
   if (body.code === "000" && c?.Customer_Name && !c.WrongBillersCode && !c.error) {
     return { ok: true, customerName: c.Customer_Name, address: c.Address };
@@ -133,17 +158,31 @@ export function payloadFor(order: Order, requestId: string): Record<string, stri
 type PayResponse = {
   code?: string;
   response_description?: string;
-  content?: { transactions?: { status?: string } };
+  content?: { transactions?: { status?: string; extras?: unknown } };
   purchased_code?: string;
   token?: string;
   mainToken?: string;
 };
 
+/** Pull an electricity token out of whichever field VTPass used. Requery responses put it in extras. */
+export function extractToken(body: PayResponse): string | undefined {
+  const extras = body.content?.transactions?.extras;
+  const fromExtras =
+    typeof extras === "string"
+      ? extras
+      : extras && typeof extras === "object"
+        ? ((extras as Record<string, unknown>).token ?? (extras as Record<string, unknown>).mainToken ?? (extras as Record<string, unknown>).purchased_code)
+        : undefined;
+  const raw = body.mainToken || body.token || body.purchased_code || (fromExtras ? String(fromExtras) : undefined);
+  if (!raw) return undefined;
+  const cleaned = String(raw).replace(/^\s*token\s*:\s*/i, "").trim();
+  return /\d{4}/.test(cleaned) ? cleaned : undefined;
+}
+
 export function interpret(body: PayResponse): DeliveryResult {
   const status = body.content?.transactions?.status?.toLowerCase();
   if (body.code === "000" && status === "delivered") {
-    const raw = body.mainToken || body.token || body.purchased_code;
-    return { state: "delivered", token: raw ? String(raw).replace(/^token\s*:\s*/i, "").trim() : undefined };
+    return { state: "delivered", token: extractToken(body) };
   }
   if (body.code === "099" || (body.code === "000" && (status === "pending" || status === "initiated"))) {
     return { state: "pending" };
@@ -156,24 +195,30 @@ export function interpret(body: PayResponse): DeliveryResult {
 
 export async function pay(order: Order, requestId: string): Promise<DeliveryResult> {
   if (!vtpassConfigured()) return simulate(order);
-  const res = await fetch(`${BASE()}/pay`, {
-    method: "POST",
-    headers: postHeaders(),
-    body: JSON.stringify(payloadFor(order, requestId)),
-    cache: "no-store",
-  });
-  return interpret((await res.json()) as PayResponse);
+  try {
+    const body = await call<PayResponse>(
+      "/pay",
+      { method: "POST", headers: postHeaders(), body: JSON.stringify(payloadFor(order, requestId)) },
+      25_000,
+    );
+    return interpret(body);
+  } catch (e) {
+    // We don't know if VTPass processed it. Never pay again: stay pending and requery the same request_id.
+    if (e instanceof VtpassUnavailable) return { state: "pending" };
+    throw e;
+  }
 }
 
 export async function requery(requestId: string): Promise<DeliveryResult> {
   if (!vtpassConfigured()) return { state: "pending" };
-  const res = await fetch(`${BASE()}/requery`, {
-    method: "POST",
-    headers: postHeaders(),
-    body: JSON.stringify({ request_id: requestId }),
-    cache: "no-store",
-  });
-  return interpret((await res.json()) as PayResponse);
+  try {
+    return interpret(
+      await call<PayResponse>("/requery", { method: "POST", headers: postHeaders(), body: JSON.stringify({ request_id: requestId }) }, 15_000),
+    );
+  } catch (e) {
+    if (e instanceof VtpassUnavailable) return { state: "pending" };
+    throw e;
+  }
 }
 
 function simulate(order: Order): DeliveryResult {
