@@ -329,7 +329,7 @@ How the integration stays safe:
 | Quote signer (signs prices, holds no funds) | [`0x6Fb001662e6f382ba94795a1D2e14172A0981190`](https://explorer-test.qday.info/address/0x6Fb001662e6f382ba94795a1D2e14172A0981190) |
 | Autopay agent (gas only) | [`0xef2Ddc88090398F5c04e6Ce1CC52c7EDd9C3F816`](https://explorer-test.qday.info/address/0xef2Ddc88090398F5c04e6Ce1CC52c7EDd9C3F816) |
 | Owner & treasury | [`0x63E5a246937549b3ECcBB410AF42da54F999D172`](https://explorer-test.qday.info/address/0x63E5a246937549b3ECcBB410AF42da54F999D172) |
-| Example payment tx | _add_ |
+| Example payment tx (₦500 MTN airtime, delivered via VTPass sandbox) | [`0x9dadc700…21c763`](https://explorer-test.qday.info/tx/0x9dadc700929e404fa996e317939818b6408d0da89136d35afc5244db7321c763) |
 | Example autopay `charge` tx | _add_ |
 
 ---
