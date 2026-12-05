@@ -286,7 +286,7 @@ npm run e2e                     # APP_URL=http://localhost:3000 if not 3123
 | `CRON_SECRET` | Protects `/api/cron/autopay` |
 | `AEVUM_RPC_URL` | Optional private RPC for the server |
 | `VTPASS_BASE_URL`, `VTPASS_API_KEY`, `VTPASS_PUBLIC_KEY`, `VTPASS_SECRET_KEY` | VTPass delivery (see below). Blank keys mean simulated delivery; everything on-chain is still real. |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | Persistence on Vercel (otherwise in-memory) |
+| `UPSTASH_REDIS_REST_URL` / `_TOKEN` (or, from the Vercel integration, `KV_REST_API_URL` / `KV_REST_API_TOKEN`) | **Required on Vercel.** Keeps orders and autopay schedules between requests; without it each serverless instance has its own memory |
 | `NGN_PER_USD`, `FEE_BPS` | Fallback FX rate and fee (100 = 1%) |
 
 ### VTPass delivery

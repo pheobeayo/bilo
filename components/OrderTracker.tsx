@@ -24,6 +24,7 @@ export function OrderTracker({
 }) {
   const [order, setOrder] = useState(initial);
   const [copied, setCopied] = useState(false);
+  const [lost, setLost] = useState(false);
   const updateRef = useRef(onUpdate);
   updateRef.current = onUpdate;
 
@@ -32,10 +33,16 @@ export function OrderTracker({
   useEffect(() => {
     if (finished) return;
     let stop = false;
+    let misses = 0;
     const tick = async () => {
       try {
         const r = await fetch(`/api/orders/${order.id}`, { cache: "no-store" });
-        if (r.ok) {
+        if (r.status === 404) {
+          misses += 1;
+          if (misses >= 3 && !stop) setLost(true);
+        } else if (r.ok) {
+          misses = 0;
+          if (!stop) setLost(false);
           const { order: next } = (await r.json()) as { order: PublicOrder };
           if (!stop) {
             setOrder(next);
@@ -88,6 +95,16 @@ export function OrderTracker({
           {order.mandateId !== undefined && <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-lime/80">paid by autopay agent</p>}
         </div>
       </div>
+
+      {lost && !finished && (
+        <div role="alert" className="mt-6 rounded-2xl border border-coral/30 bg-coral/10 p-4 text-sm text-paper/80">
+          <p className="font-semibold text-coral">The server lost track of this order.</p>
+          <p className="mt-1">
+            Your payment is safe on-chain{order.txHash ? " (see the transaction link below)" : ""}, but delivery can&apos;t
+            continue. Keep the transaction link and contact support.
+          </p>
+        </div>
+      )}
 
       {order.status === "failed" || order.status === "expired" ? (
         <div className="mt-8 rounded-2xl bg-coral/10 p-4 text-sm text-coral">

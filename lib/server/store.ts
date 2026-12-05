@@ -112,7 +112,9 @@ function upstashStore(url: string, token: string): Store {
   };
 }
 
-export const store: Store =
-  process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
-    ? upstashStore(process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN)
-    : memoryStore;
+// Upstash's own names, or the names Vercel's Upstash/KV integration adds.
+const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+
+export const persistentStore = Boolean(REDIS_URL && REDIS_TOKEN);
+export const store: Store = REDIS_URL && REDIS_TOKEN ? upstashStore(REDIS_URL, REDIS_TOKEN) : memoryStore;
