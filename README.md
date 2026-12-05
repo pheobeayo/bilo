@@ -41,8 +41,8 @@ Nigeria runs on prepaid: airtime, data and electricity units are bought **often 
 
 | | |
 |---|---|
-| 🌐 **Live app** | _add link_ |
-| 🎬 **Demo video** | _add link_ |
+| 🌐 **Live app** |https://bilo-tan.vercel.app/|
+| 🎬 **Demo video** |https://www.loom.com/share/9266b5c96993421e9cf50d36fd6c320d|
 | ⛓ **Network** | Aevum, the QDay post-quantum EVM testnet · tUSD8 |
 | 📜 **Contract** | [BiloPay, verified on the Aevum explorer](https://explorer-test.qday.info/address/0xf274614C4806300B43e29Cb8639Afd20dB5cEDDB?tab=contract) |
 
