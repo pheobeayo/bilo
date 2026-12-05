@@ -3,11 +3,13 @@ import { feeBps, getNgnPerUsd } from "@/lib/server/rates";
 import { vtpassConfigured, vtpassMode } from "@/lib/server/vtpass";
 import { configured } from "@/lib/chain";
 import { persistentStore } from "@/lib/server/store";
+import { keyStatus } from "@/lib/server/evm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const { rate, source } = await getNgnPerUsd();
+  const agent = keyStatus("BILO_AGENT_KEY");
   return json({
     ngnPerUsd: rate,
     rateSource: source,
@@ -15,7 +17,9 @@ export async function GET() {
     simulatedDelivery: !vtpassConfigured(),
     deliveryMode: vtpassMode(),
     contractsConfigured: configured,
-    autopayAgentConfigured: Boolean(process.env.BILO_AGENT_KEY),
+    autopayAgentConfigured: Boolean(agent.address),
+    autopayAgent: agent.address ?? null,
+    autopayAgentProblem: agent.problem ?? null,
     persistentStore,
   });
 }

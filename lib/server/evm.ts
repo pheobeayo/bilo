@@ -24,10 +24,30 @@ export function publicClient() {
   return _public;
 }
 
+/** Accepts a private key pasted with or without 0x, quotes or stray whitespace. */
+export function normalizeKey(raw: string | undefined): Hex | null {
+  if (!raw) return null;
+  let v = raw.trim().replace(/^["']|["']$/g, "").trim();
+  if (/^[0-9a-fA-F]{64}$/.test(v)) v = `0x${v}`;
+  return /^0x[0-9a-fA-F]{64}$/.test(v) ? (v as Hex) : null;
+}
+
 function key(name: string): Hex {
-  const v = process.env[name];
-  if (!v || !/^0x[0-9a-fA-F]{64}$/.test(v)) throw new Error(`${name} is not configured`);
-  return v as Hex;
+  const v = normalizeKey(process.env[name]);
+  if (!v) throw new Error(`${name} is not configured`);
+  return v;
+}
+
+/** Public address for a server key (never the key itself), or why it can't be read. */
+export function keyStatus(name: string): { address?: Address; problem?: string } {
+  const raw = process.env[name];
+  if (!raw) return { problem: "missing" };
+  const v = normalizeKey(raw);
+  if (!v) {
+    const t = raw.trim().replace(/^["']|["']$/g, "").trim();
+    return { problem: `not a 32-byte hex private key (${t.length} characters${t.startsWith("0x") ? ", starts with 0x" : ""})` };
+  }
+  return { address: privateKeyToAccount(v).address };
 }
 
 /** Signs quotes. Its address must equal BiloPay.quoteSigner. Holds no funds. */
@@ -244,7 +264,7 @@ export function explainRevert(e: unknown): string {
     ERC20InsufficientBalance: "Not enough tUSD8 in the wallet.",
     "exceeds the balance of the account": "The autopay agent is out of gas (tQDAY). Top it up from the faucet.",
     "insufficient funds": "The autopay agent is out of gas (tQDAY). Top it up from the faucet.",
-    "is not configured": "The autopay agent key is missing or malformed on the server (BILO_AGENT_KEY).",
+    "BILO_AGENT_KEY is not configured": "The autopay agent key is missing or malformed on the server (BILO_AGENT_KEY).",
   };
   for (const [k, v] of Object.entries(map)) if ((errorName ?? "") === k || text.includes(k)) return v;
   // Unknown: keep the real reason (first useful line) rather than hiding it.
