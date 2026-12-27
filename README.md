@@ -13,7 +13,7 @@
   <img alt="tUSD8" src="https://img.shields.io/badge/stablecoin-tUSD8-2775CA" />
   <img alt="Solidity" src="https://img.shields.io/badge/Solidity-0.8.28-363636?logo=solidity" />
   <img alt="Contract tests" src="https://img.shields.io/badge/contract%20tests-21%20passing-C6F24E" />
-  <img alt="App tests" src="https://img.shields.io/badge/app%20tests-20%20passing-C6F24E" />
+  <img alt="App tests" src="https://img.shields.io/badge/app%20tests-21%20passing-C6F24E" />
   <img alt="E2E" src="https://img.shields.io/badge/end--to--end-passing-C6F24E" />
   <img alt="Tailwind" src="https://img.shields.io/badge/Tailwind%20CSS-v4.3-38BDF8?logo=tailwindcss&logoColor=white" />
 </p>
@@ -141,7 +141,7 @@ sequenceDiagram
   B-->>U: target string + keccak256, maxPerCharge, periodCap
   U->>C: approve(BiloPay, periodCap × months)
   U->>C: createMandate(targetHash, maxPerCharge, periodCap, 30 days, expiry)
-  U->>B: POST /api/autopay (mandateId, txHash, bill)
+  U->>B: POST /api/autopay (mandateId, txHash, bill, signed amount and frequency)
   B->>C: verify MandateCreated(user, id, targetHash) in that tx
   loop on schedule (cron) or "Pay it now" (wallet-signed)
     B->>C: getMandate → target must match, still active
@@ -206,7 +206,9 @@ await writeContract(config, {
 | **Tamper-proof prices** | EIP-712 quote fixes amount, payer and expiry; the contract verifies it | Paying less than quoted, paying someone else's quote |
 | **No replays** | `orderUsed` on-chain + each tx hash claimed by one order (atomic `SET NX`) | Double-spending one payment |
 | **No double delivery** | A lock on each order + VTPass `request_id` saved before the call, then re-checked | Charging the provider twice after a timeout |
-| **Wallet-signed agent triggers** | "Pay it now" needs a fresh `personal_sign` from the mandate owner (5-minute window) | Others triggering your autopay early |
+| **Owner-signed schedules** | Registering needs a `personal_sign` covering the bill, amount and frequency. Repeating it never brings a payment forward | Others changing your amount or schedule |
+| **Wallet-signed agent triggers** | "Pay it now" needs a fresh `personal_sign` from the mandate owner (5-minute window, single use) | Others triggering your autopay early |
+| **Private bill details** | Phone, meter and customer name are only returned to the wallet owner, who signs to see them | Looking up someone's number from their wallet |
 | **Target re-check** | The agent reads `getMandate` and compares target hashes before every charge | A tampered schedule record |
 | **Separated keys** | Quote signer holds no funds; agent key holds only gas; owner can rotate both | One leaked key compromising everything |
 | **Emergency stop** | `pause()` halts `pay`/`charge` | Incidents |
@@ -219,7 +221,7 @@ await writeContract(config, {
 
 ```bash
 cd contracts && npm test        # 21 Solidity tests incl. fuzzing (Hardhat 3; also runs under `forge test`)
-cd .. && npm test               # 20 app tests: pricing, targets, receipt/mandate checks, VTPass (against a fake sandbox)
+cd .. && npm test               # 21 app tests: pricing, targets, receipt/mandate checks, VTPass (against a fake sandbox)
 npm run e2e                     # full end-to-end against a local chain + the running app
 ```
 
@@ -346,8 +348,9 @@ How the integration stays safe:
 | `POST /api/orders/:id/pay` `{ txHash }` | Attach and verify the on-chain payment, then deliver |
 | `GET /api/orders/:id` | Order status (re-checks and re-queries as needed) |
 | `POST /api/autopay/prepare` | Target string + hash and suggested caps for a mandate |
-| `POST /api/autopay` | Register a mandate (verified against `MandateCreated`) |
-| `GET /api/autopay?wallet=` | Schedules for a wallet, synced with on-chain mandate state |
+| `POST /api/autopay` | Register a mandate (verified against `MandateCreated`). Needs `issuedAt` and the owner's `signature` |
+| `GET /api/autopay?wallet=` | Mandate IDs and on/off status for a wallet. No bill details |
+| `POST /api/autopay/list` | Full schedules for the owner. Needs `{ wallet, issuedAt, signature }` |
 | `POST /api/autopay/:id/run` | "Pay it now". Needs `{ wallet, issuedAt, signature }` |
 | `GET /api/cron/autopay` | Runs due schedules (`Authorization: Bearer $CRON_SECRET`) |
 

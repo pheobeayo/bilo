@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Hex } from "viem";
 import { handleError, json, limited } from "@/lib/server/http";
-import { runSchedule, verifyRunNow } from "@/lib/server/autopay";
+import { runSchedule, verifyRunNow, walletProof } from "@/lib/server/autopay";
 import { evmAddress, toPublic, UserError } from "@/lib/server/orders";
 import { store } from "@/lib/server/store";
 
@@ -10,8 +10,7 @@ export const maxDuration = 60;
 
 const schema = z.object({
   wallet: evmAddress,
-  issuedAt: z.number().int(),
-  signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+  ...walletProof,
 });
 
 /** "Pay it now": the wallet owner signs a message, and the agent runs the schedule immediately. */

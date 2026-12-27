@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "wagmi";
+import { signMessage } from "wagmi/actions";
+import { registerMessage } from "@/lib/autopay-message";
+import { wagmiConfig } from "@/lib/wagmi";
 import type { Hex } from "viem";
 import { DISCOS, LIMITS, NETWORKS, detectNetwork, normalisePhone, type ServiceKind } from "@/lib/catalog";
 import { formatNgn, formatUnitsShort, ngnToUnits } from "@/lib/money";
@@ -232,6 +235,9 @@ export function BiloApp() {
     }
   }
 
+  // A mandate that is on-chain but not registered yet, so a cancelled signature doesn't need a second mandate.
+  const unregistered = useRef<{ key: string; hash: Hex; mandateId: number } | null>(null);
+
   async function setUpAutopay() {
     if (!address) return;
     setError(null);
@@ -247,30 +253,38 @@ export function BiloApp() {
       const plan = await r.json();
       if (!r.ok) throw new Error(plan.error || "Could not prepare autopay");
 
+      const key = [address, plan.targetHash, plan.amountNgn, everyDays, months].join("|");
+      const waiting = unregistered.current?.key === key ? unregistered.current : null;
       const periodCap = BigInt(plan.periodCap);
       const maxPerCharge = BigInt(plan.maxPerCharge);
       const periods = BigInt(Math.ceil((months * 30) / 30));
       // Approve only what this mandate could ever use over its whole life.
-      await ensureAllowance(address, periodCap * periods, setBusy);
+      if (!waiting) await ensureAllowance(address, periodCap * periods, setBusy);
 
-      setBusy("Confirm the autopay permission in your wallet…");
+      if (!waiting) setBusy("Confirm the autopay permission in your wallet…");
       const expiry = Math.floor(Date.now() / 1000) + months * 30 * 24 * 60 * 60;
-      const { hash, mandateId } = await createMandate({
+      const { hash, mandateId } = waiting ?? (await createMandate({
         targetHash: plan.targetHash,
         maxPerCharge,
         periodCap,
         periodSeconds: plan.periodSeconds,
         expiry,
-      });
+      }));
+      unregistered.current = { key, hash, mandateId };
 
-      setBusy("Registering with the Bilo agent…");
+      setBusy("Sign to confirm the amount and schedule…");
+      const issuedAt = Date.now();
+      const signature = await signMessage(wagmiConfig, {
+        message: registerMessage({ mandateId, target: plan.target, amountNgn: plan.amountNgn, everyDays }, issuedAt),
+      });
       const reg = await fetch("/api/autopay", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...billBody(), wallet: address, mandateId, txHash: hash, everyDays }),
+        body: JSON.stringify({ ...billBody(), wallet: address, mandateId, txHash: hash, everyDays, issuedAt, signature }),
       });
       const regBody = await reg.json();
       if (!reg.ok) throw new Error(regBody.error || "Could not register autopay");
+      unregistered.current = null;
 
       setNotice(
         `Autopay is on. Bilo will pay ${formatNgn(plan.amountNgn)} to ${plan.providerName} ${FREQUENCIES.find((f) => f.days === everyDays)?.label.toLowerCase()}, never more than ${formatUnitsShort(periodCap, TUSD8_DECIMALS)} ${TOKEN_SYMBOL} in 30 days.`,
@@ -278,7 +292,7 @@ export function BiloApp() {
       setAutopayVersion((v) => v + 1);
       refreshBalance();
     } catch (e) {
-      setError(friendlyError(e));
+      setError(friendlyError(e) + (unregistered.current ? " Your permission is saved. Set up again with the same details to finish." : ""));
     } finally {
       setBusy(null);
     }
