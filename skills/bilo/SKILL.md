@@ -41,7 +41,8 @@ The wallet needs tUSD8 for the bill and tQDAY for gas.
 3. **Confirm the meter owner.** Electricity orders return `customerName`. Ask the user whether it is the right person before paying.
 4. **Approve exact amounts, never unlimited.** Every Bilo payment and mandate draws on one shared allowance, so add to the current allowance instead of replacing it.
 5. **Never pay twice for one bill.** After a transaction is sent, keep its hash and submit that same hash again if anything times out. Do not create a new order.
-6. **Only trust the contract and token addresses above.** Stop if `payment.contract` or `payment.token` in an API response differs.
+6. **Keep order IDs private.** Anyone with an order ID can see its phone number, meter owner and electricity token.
+7. **Only trust the contract and token addresses above.** Stop if `payment.contract` or `payment.token` in an API response differs.
 
 ## Pay one bill
 

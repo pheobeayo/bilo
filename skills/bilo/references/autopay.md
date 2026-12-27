@@ -16,7 +16,7 @@ Check `GET /api/config` first. Autopay needs `autopayAgentConfigured: true`, and
 2. Show the user the terms below and wait for a yes.
 3. Raise the tUSD8 allowance by `periodCap × months`.
 4. Call `createMandate` and read the mandate ID from its `MandateCreated` event.
-5. `POST /api/autopay` to register the schedule.
+5. Sign the amount and frequency, then `POST /api/autopay` to register the schedule.
 
 **Terms to show:** the exact line, bundle or meter (and `customerName`), naira amount, how often, `maxPerCharge`, `periodCap` per 30 days, and the end date.
 
@@ -61,15 +61,24 @@ const { logs } = await chain.getTransactionReceipt({ hash: mandateTx });
 const [created] = parseEventLogs({ abi: mandateAbi, logs, eventName: "MandateCreated" });
 const mandateId = Number(created.args.id);
 
+const registeredAt = Date.now();
+const terms = [
+  `Bilo autopay: turn on mandate #${mandateId}.`,
+  `Bill: ${plan.target}`,
+  `Amount: NGN ${plan.amountNgn}`,
+  `Every: ${bill.everyDays} day(s)`,
+  `Issued at: ${new Date(registeredAt).toISOString()}`,
+].join("\n");
 const { schedule } = await api("/api/autopay", {
   ...bill, wallet: account.address, mandateId, txHash: mandateTx,
+  issuedAt: registeredAt, signature: await account.signMessage({ message: terms }),
 });
 console.log(`Autopay on: ${schedule.id}`);
 ```
 
 The first payment goes out on the agent's next daily run, scheduled for 08:00 UTC (09:00 in Lagos). To pay sooner, use [Pay it now](#pay-it-now).
 
-If registration fails after the mandate is created, send the same `POST /api/autopay` again. Do not create a second mandate. Register each mandate once only: repeating a successful registration makes the bill due again immediately.
+If registration fails after the mandate is created, sign again and repeat `POST /api/autopay`. Do not create a second mandate. Repeating a registration is safe and does not bring a payment forward.
 
 ### How the limits work
 
@@ -80,7 +89,23 @@ If registration fails after the mandate is created, send the same `POST /api/aut
 
 ## Check it
 
-`GET /api/autopay?wallet=0x…` lists a wallet's schedules, newest first. Useful fields are `active`, `nextRunAt` (milliseconds), `amountNgn`, `everyDays` and `lastRun`. Only look up the user's own wallet, because the response includes phone and meter details.
+Bill details are private, so the wallet owner signs a message to see them. The signature works for one hour and cannot move money.
+
+```js
+const viewedAt = Date.now();
+const view = [
+  `Bilo autopay: show the autopay details for ${account.address.toLowerCase()}.`,
+  "This only shows details for one hour. It cannot move money.",
+  `Issued at: ${new Date(viewedAt).toISOString()}`,
+].join("\n");
+const { schedules } = await api("/api/autopay/list", {
+  wallet: account.address, issuedAt: viewedAt, signature: await account.signMessage({ message: view }),
+});
+```
+
+Schedules are listed newest first. Useful fields are `active`, `nextRunAt` (milliseconds), `amountNgn`, `everyDays` and `lastRun`. For just the mandate IDs and whether they are on, `GET /api/autopay?wallet=0x…` needs no signature.
+
+To see how much the agent could still charge:
 
 ```js
 const left = await chain.readContract({
@@ -102,7 +127,7 @@ const run = await api(`/api/autopay/${schedule.id}/run`, { wallet: account.addre
 console.log(run.order.id, run.order.status, run.order.txHash);
 ```
 
-The message must match exactly, and the signature is valid for 5 minutes. Poll `GET /api/orders/:id` while the order is `verifying` or `delivering`. If the request times out, check `lastRun` before trying again, because the payment may have gone through.
+The message must match exactly, and each signature works once, within 5 minutes. Poll `GET /api/orders/:id` while the order is `verifying` or `delivering`. If the request times out, check `lastRun` before trying again, because the payment may have gone through.
 
 ## Turn it off
 

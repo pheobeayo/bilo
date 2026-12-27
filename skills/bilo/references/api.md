@@ -23,7 +23,8 @@ Errors return `{ "error": "message" }`. The message is written for people, so sh
 | `GET /api/orders/:id` | Order status | 120 |
 | `POST /api/autopay/prepare` | Target and limits for a mandate | 20 |
 | `POST /api/autopay` | Register a mandate | 10 |
-| `GET /api/autopay?wallet=` | List a wallet's schedules | 60 |
+| `GET /api/autopay?wallet=` | Mandate IDs and on/off status | 60 |
+| `POST /api/autopay/list` | Full schedules, for the owner | 60 |
 | `POST /api/autopay/:id/run` | Pay a schedule now | 6 |
 
 `GET /api/cron/autopay` is for Bilo's own scheduler and needs a server secret.
@@ -111,7 +112,15 @@ Send the bill fields from `POST /api/orders` without `wallet`, plus `everyDays` 
 
 ### POST /api/autopay
 
-Send the same bill fields and `everyDays`, plus `wallet`, `mandateId` and `txHash` (the `createMandate` transaction). The bill must match the mandate's target. Returns `{ "schedule": … }`, with an `id` of `<wallet in lowercase>-<mandateId>`.
+Send the same bill fields and `everyDays`, plus `wallet`, `mandateId`, `txHash` (the `createMandate` transaction), `issuedAt` and `signature`. The bill must match the mandate's target, and the signature must cover the amount and frequency. See [Set it up](autopay.md#set-it-up) for the message to sign, which is valid for 5 minutes. Returns `{ "schedule": … }`, with an `id` of `<wallet in lowercase>-<mandateId>`.
+
+### GET /api/autopay
+
+Returns `{ "schedules": [{ "id", "wallet", "mandateId", "active", "createdTx" }] }`. It leaves out bill details, because anyone can call it.
+
+### POST /api/autopay/list
+
+Send `{ "wallet": "0x…", "issuedAt": 1798400000000, "signature": "0x…" }`. See [Check it](autopay.md#check-it) for the message to sign, which is valid for one hour. Returns `{ "schedules": [ … ] }` with full details.
 
 ### POST /api/autopay/:id/run
 
