@@ -51,7 +51,8 @@ export const paySchema = z.object({ txHash: z.string().regex(/^0x[0-9a-fA-F]{64}
 export class UserError extends Error {}
 
 export function newOrderId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  // Knowing an id is enough to read its order, and its hash is public on-chain, so it must be too long to guess.
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
   return Array.from(bytes, (b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
 }
 

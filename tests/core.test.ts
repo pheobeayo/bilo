@@ -4,7 +4,7 @@ import { encodeAbiParameters, encodeEventTopics, keccak256, toBytes, type Addres
 import { detectNetwork, normalisePhone } from "../lib/catalog";
 import { formatUnitsShort, ngnToUnits } from "../lib/money";
 import { chainOrderId, targetHash, targetString } from "../lib/target";
-import { runNowMessage } from "../lib/autopay-message";
+import { registerMessage, runNowMessage, viewMessage } from "../lib/autopay-message";
 import { biloPayAbi } from "../lib/abi/biloPay";
 import { checkMandateCreated, checkReceipt, type PaymentExpectation } from "../lib/server/evm";
 import { interpret, makeRequestId } from "../lib/server/vtpass";
@@ -49,6 +49,19 @@ test("bill targets are exact and hashed with keccak256", () => {
 
 test("run-now message is stable", () => {
   assert.equal(runNowMessage("w-1", 0), "Bilo autopay: run schedule w-1 now.\nIssued at: 1970-01-01T00:00:00.000Z");
+});
+
+test("each autopay action signs different text, and registering covers amount and frequency", () => {
+  const t = { mandateId: 1, target: "airtime:mtn:08031234567", amountNgn: 1000, everyDays: 7 };
+  const base = registerMessage(t, 0);
+  assert.equal(
+    base,
+    "Bilo autopay: turn on mandate #1.\nBill: airtime:mtn:08031234567\nAmount: NGN 1000\nEvery: 7 day(s)\nIssued at: 1970-01-01T00:00:00.000Z",
+  );
+  assert.notEqual(registerMessage({ ...t, amountNgn: 1090 }, 0), base);
+  assert.notEqual(registerMessage({ ...t, everyDays: 1 }, 0), base);
+  assert.equal(new Set([base, runNowMessage("w-1", 0), viewMessage("0xAb", 0)]).size, 3);
+  assert.match(viewMessage("0xAb", 0), /for 0xab\./);
 });
 
 test("VTPass request id starts with Lagos YYYYMMDDHHmm", () => {

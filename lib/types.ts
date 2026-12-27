@@ -75,3 +75,6 @@ export type Schedule = {
   lastRun?: { at: number; orderId?: string; ok: boolean; message: string };
   createdAt: number;
 };
+
+/** What anyone may see about a wallet's schedules: nothing beyond what is already on-chain. */
+export type SchedulePreview = Pick<Schedule, "id" | "wallet" | "mandateId" | "active" | "createdTx">;

@@ -13,7 +13,7 @@ import { createPublicClient, createWalletClient, decodeEventLog, erc20Abi, http,
 import { privateKeyToAccount } from "viem/accounts";
 import { hardhat } from "viem/chains";
 import { biloPayAbi } from "../lib/abi/biloPay";
-import { runNowMessage } from "../lib/autopay-message";
+import { registerMessage, runNowMessage, viewMessage } from "../lib/autopay-message";
 
 const APP = process.env.APP_URL ?? "http://localhost:3123";
 const dep = JSON.parse(readFileSync(new URL("../contracts/deployments/local.json", import.meta.url), "utf8"));
@@ -109,12 +109,32 @@ for (const log of mReceipt.logs) {
 assert.ok(mandateId > 0);
 console.log(`  mandate #${mandateId} created: ${mHash}`);
 
+const signTerms = async (terms: { target: string; amountNgn: number; everyDays: number }, signer = account) => {
+  const issuedAt = Date.now();
+  return { issuedAt, signature: await signer.signMessage({ message: registerMessage({ mandateId, ...terms }, issuedAt) }) };
+};
+const stranger = privateKeyToAccount("0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"); // Hardhat #2
+const terms = { target: plan.target as string, amountNgn: 1000, everyDays: 7 };
+
 step("Tampered target: register the mandate for a different phone");
-const tampered = await api("/api/autopay", { ...bill, phone: "08029999999", wallet: account.address, mandateId, txHash: mHash });
+const tampered = await api("/api/autopay", {
+  ...bill,
+  phone: "08029999999",
+  wallet: account.address,
+  mandateId,
+  txHash: mHash,
+  ...(await signTerms({ ...terms, target: "airtime:airtel:08029999999" })),
+});
 assert.equal(tampered.status, 400);
 console.log(`  ✓ rejected: ${tampered.body.error}`);
 
-const reg = await api("/api/autopay", { ...bill, wallet: account.address, mandateId, txHash: mHash });
+step("Registering needs the owner's signature");
+const mandate = { ...bill, wallet: account.address, mandateId, txHash: mHash };
+assert.equal((await api("/api/autopay", mandate)).status, 400);
+assert.equal((await api("/api/autopay", { ...mandate, ...(await signTerms(terms, stranger)) })).status, 400);
+console.log("  ✓ unsigned and stranger-signed registrations rejected");
+
+const reg = await api("/api/autopay", { ...mandate, ...(await signTerms(terms)) });
 assert.equal(reg.status, 200, JSON.stringify(reg.body));
 const scheduleId = reg.body.schedule.id;
 console.log(`  ✓ registered schedule ${scheduleId}`);
@@ -141,6 +161,37 @@ assert.equal(run.status, 200, JSON.stringify(run.body));
 const auto = await waitFor(run.body.order.id, "delivered");
 assert.equal(auto.mandateId, mandateId);
 console.log(`  ✓ agent paid via charge() in ${auto.txHash} and the bill was delivered`);
+
+const replayed = await api(`/api/autopay/${scheduleId}/run`, {
+  wallet: account.address,
+  issuedAt,
+  signature: await account.signMessage({ message: runNowMessage(scheduleId, issuedAt) }),
+});
+assert.equal(replayed.status, 400);
+console.log(`  ✓ replayed request rejected: ${replayed.body.error}`);
+
+step("Registration can't be changed or brought forward");
+const viewAt = Date.now();
+const proof = { wallet: account.address, issuedAt: viewAt, signature: await account.signMessage({ message: viewMessage(account.address, viewAt) }) };
+const details = async () => (await api("/api/autopay/list", proof)).body.schedules[0];
+const due = (await details()).nextRunAt;
+const oldSig = await signTerms(terms);
+assert.equal((await api("/api/autopay", { ...mandate, amountNgn: 1090, everyDays: 1, ...oldSig })).status, 400);
+assert.equal((await api("/api/autopay", { ...mandate, ...(await signTerms(terms)) })).status, 200);
+const kept = await details();
+assert.deepEqual([kept.nextRunAt, kept.amountNgn, kept.everyDays], [due, 1000, 7]);
+console.log("  ✓ altered terms rejected; repeating a registration keeps the next payment date");
+
+step("Bill details are private");
+const open = (await api(`/api/autopay?wallet=${account.address}`)).body.schedules[0];
+assert.deepEqual(Object.keys(open).sort(), ["active", "createdTx", "id", "mandateId", "wallet"]);
+const spy = { ...proof, signature: await stranger.signMessage({ message: viewMessage(account.address, viewAt) }) };
+assert.equal((await api("/api/autopay/list", spy)).status, 400);
+const staleAt = Date.now() - 61 * 60 * 1000;
+const stale = { ...proof, issuedAt: staleAt, signature: await account.signMessage({ message: viewMessage(account.address, staleAt) }) };
+assert.equal((await api("/api/autopay/list", stale)).status, 400);
+assert.equal(kept.phone, "08021234567");
+console.log("  ✓ only the owner sees the phone number, and only for an hour");
 
 const cron = await api("/api/cron/autopay", undefined, { Authorization: "Bearer local-cron-secret" });
 assert.equal(cron.status, 200);
